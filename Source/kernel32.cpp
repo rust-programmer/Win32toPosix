@@ -1708,10 +1708,11 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
         symbol = w2xWs2Resolve("", true, reinterpret_cast<uintptr_t>(lpProcName));
     }
     if (::getenv("W2X_LOG_GPA") && !byOrdinal) {
-        FILE* f = std::fopen("/tmp/gpa_log.txt", "a");
         auto lit = g_llLibNames.find(hModule);
         const char* libName = lit != g_llLibNames.end() ? lit->second.c_str() : "?";
-        if (f) { std::fprintf(f, "%s %s %s\n", symbol ? "HIT" : "MISS", libName, lpProcName); std::fclose(f); }
+        char buf[1024];
+        std::snprintf(buf, sizeof(buf), "%s %s %s", symbol ? "HIT" : "MISS", libName, lpProcName ? lpProcName : "(null)");
+        win32toposix_debug(buf);
         if (!symbol) {
             symbol = (void*)w2xDummyGpaStub;
         }
