@@ -118,8 +118,6 @@ HRESULT WINAPI CoCreateInstance(
     REFIID riid,
     void** ppv
 ) {
-    win32toposix_info("CoCreateInstance called");
-
     if (ppv == NULL) return E_POINTER;
     *ppv = NULL;
 
@@ -305,7 +303,6 @@ HRESULT WINAPI CoCreateInstance(
             (unsigned)rclsid.Data1, (unsigned)rclsid.Data2, (unsigned)rclsid.Data3,
             rclsid.Data4[0], rclsid.Data4[1], rclsid.Data4[2], rclsid.Data4[3],
             rclsid.Data4[4], rclsid.Data4[5], rclsid.Data4[6], rclsid.Data4[7]);
-    win32toposix_warning("CoCreateInstance: Factory logic not yet implemented for specific CLSID");
     return REGDB_E_CLASSNOTREG;
 }
 

@@ -1594,9 +1594,6 @@ void* LoadLibraryExW(const char16_t* lpLibFileName, HANDLE hFile, unsigned int d
         if (h && !lowBase.empty()) g_llLibNames[h] = lowBase;
         return h;
     };
-    static int llLog = 0;
-    const bool llTrace = llLog++ < 150;
-
     bool forceWin32So = (lowBase == "vcruntime140" ||
                          lowBase == "vcruntime140_1" ||
                          lowBase == "ucrtbase" ||
@@ -1608,14 +1605,12 @@ void* LoadLibraryExW(const char16_t* lpLibFileName, HANDLE hFile, unsigned int d
     // 1. Native Windows DLL (.dll/.pyd) -> check loaded registry, then search paths.
     if (!forceWin32So) {
         if (w2x::PeDll* loaded = w2x::peDllFindByName(path8.c_str())) {
-            if (llTrace) fprintf(stderr, "[win32toposix] LoadLibraryExW(%s) -> loaded %p\n", path8.c_str(), w2x::peDllBase(loaded));
             return noteLib(w2x::peDllBase(loaded));
         }
         std::string diskPath = findNativeDllOnDisk(path8, "");
         if (!diskPath.empty()) {
             bool runEntry = (dwFlags & 0x22u) == 0; // LOAD_LIBRARY_AS_DATAFILE / IMAGE_RESOURCE
             if (w2x::PeDll* dll = loadNativePeByPath(diskPath, runEntry)) {
-                if (llTrace) fprintf(stderr, "[win32toposix] LoadLibraryExW(%s) -> native PE %p\n", path8.c_str(), w2x::peDllBase(dll));
                 return noteLib(w2x::peDllBase(dll));
             }
         }
@@ -1623,7 +1618,6 @@ void* LoadLibraryExW(const char16_t* lpLibFileName, HANDLE hFile, unsigned int d
 
     // 2. Win32toPosix ".so" module -> dlopen.
     if (void* mapped = openMappedSo(path8)) {
-        if (llTrace) fprintf(stderr, "[win32toposix] LoadLibraryExW(%s) -> mapped %p\n", path8.c_str(), mapped);
         return noteLib(mapped);
     }
 
@@ -1632,7 +1626,6 @@ void* LoadLibraryExW(const char16_t* lpLibFileName, HANDLE hFile, unsigned int d
         libPath.append(".so");
     }
     void* handle = dlopen(libPath.toUtf8().constData(), RTLD_LAZY | RTLD_GLOBAL);
-    if (llTrace) fprintf(stderr, "[win32toposix] LoadLibraryExW(%s) -> %p\n", path8.c_str(), handle);
     return noteLib(handle);
 }
 
@@ -1694,12 +1687,7 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
         void* raw = byOrdinal
                         ? w2x::peDllGetOrdinalProc(native, reinterpret_cast<uintptr_t>(lpProcName))
                         : w2x::peDllGetProcAddress(native, lpProcName);
-        static int gpaLog = 0;
-        if (gpaLog < 120) {
-            fprintf(stderr, "[win32toposix] GetProcAddress(native=%p, %s) -> %p win64=%d\n",
-                    hModule, byOrdinal ? "<ord>" : lpProcName, raw, (int)callerIsWin64);
-            gpaLog++;
-        }
+
         if (!raw) {
             win32toposix_warning("GetProcAddress: symbol not exported by native DLL");
             return NULL;
@@ -1738,15 +1726,8 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
         }
     }
     if (!symbol) {
-        static int missLog = 0;
-        if (missLog < 40) {
-            fprintf(stderr, "[win32toposix] GetProcAddress MISS hmod=%p name=%s win64=%d\n",
-                    (void*)hModule, byOrdinal ? "<ord>" : lpProcName, (int)callerIsWin64);
-            missLog++;
-        }
+
     } else if (!byOrdinal && strstr(lpProcName, "PostCObject")) {
-        fprintf(stderr, "[win32toposix] GetProcAddress HIT hmod=%p name=%s -> %p win64=%d\n",
-                (void*)hModule, lpProcName, symbol, (int)callerIsWin64);
     }
     if (symbol && callerIsWin64) {
         void* win64 = w2x::peDllWrapSysvForWindows(symbol);
