@@ -637,10 +637,11 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
 
-    // Data symbols (static members / global objects such as std::cout) must be
-    // returned unwrapped: the running image reads them as data, not calls.
-    bool isDataSymbol = (funcName.find("@@") != std::string::npos &&
-                         !funcName.empty() && funcName.back() == 'A');
+    // A small, explicit set of PE data symbols (global C++ objects) that must
+    // be returned unwrapped because the running image reads them as data.
+    bool isDataSymbol =
+        funcName == "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
+        funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A";
     if (isDataSymbol) {
         return sym;
     }

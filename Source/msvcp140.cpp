@@ -463,6 +463,8 @@ enum { kIosGood = 0, kIosEof = 1, kIosFail = 2, kIosBad = 4 };
 
 static MsStream* asStream(void* self) { return static_cast<MsStream*>(self); }
 
+static const void* w2x_ostream_vbtable[2] = { nullptr, nullptr };
+
 // ---------------------------------------------------------------------------
 // basic_streambuf<char> accessors (narrow iostream surface)
 // ---------------------------------------------------------------------------
@@ -608,6 +610,7 @@ void w2x_ims_ostream_ctor_c(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
     w2x_ims_ios_ctor_c(self);
     asStream(self)->rdbuf = sb;
+    asStream(self)->sb.vftable = w2x_ostream_vbtable;
 }
 void w2x_ims_ostream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
 void w2x_ims_ostream_osfx_c(void* self) {
@@ -889,6 +892,7 @@ void w2x_ims_ostream_ctor_w(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
     w2x_ims_ios_ctor_w(self);
     asStream(self)->rdbuf = sb;
+    asStream(self)->sb.vftable = w2x_ostream_vbtable;
 }
 void w2x_ims_ostream_dtor_w(void* self) { w2x_ims_ios_dtor_w(self); }
 void w2x_ims_ostream_osfx_w(void* self) {
@@ -1164,6 +1168,7 @@ __attribute__((constructor)) static void w2x_init_std_streams() {
     w2x_ims_setg_c(&w2x_cout_sb, w2x_cout_buf, w2x_cout_buf, w2x_cout_buf);
     w2x_ims_ios_ctor_c(&w2x_std_cout);
     asStream(&w2x_std_cout)->rdbuf = &w2x_cout_sb;
+    asStream(&w2x_std_cout)->sb.vftable = w2x_ostream_vbtable;
 
     resetBuf(&w2x_cerr_sb);
     w2x_cerr_sb.vftable = streambufVftableC();
@@ -1171,6 +1176,7 @@ __attribute__((constructor)) static void w2x_init_std_streams() {
     w2x_ims_setg_c(&w2x_cerr_sb, w2x_cerr_buf, w2x_cerr_buf, w2x_cerr_buf);
     w2x_ims_ios_ctor_c(&w2x_std_cerr);
     asStream(&w2x_std_cerr)->rdbuf = &w2x_cerr_sb;
+    asStream(&w2x_std_cerr)->sb.vftable = w2x_ostream_vbtable;
 }
 
 // ---------------------------------------------------------------------------
@@ -1324,6 +1330,10 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z", (void*)&w2x_ims_ios_setstate_c },
     { "?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ", (void*)&w2x_ims_ios_tie_c },
     { "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ", (void*)&w2x_ims_ios_fill_c },
+    { "?good@ios_base@std@@QEBA_NXZ", (void*)&w2x_ims_ios_good_w },
+    { "?flags@ios_base@std@@QEBAHXZ", (void*)&w2x_ims_ios_flags_w },
+    { "?width@ios_base@std@@QEBA_JXZ", (void*)&w2x_ims_ios_width_get_w },
+    { "?width@ios_base@std@@QEAA_J_J@Z", (void*)&w2x_ims_ios_width_set_w },
     // basic_ostream<char>
     { "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z", (void*)&w2x_ims_ostream_ctor_c },
     { "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_ostream_dtor_c },
