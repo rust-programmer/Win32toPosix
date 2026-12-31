@@ -1374,9 +1374,28 @@ int __getmainargs(int* argc, char*** argv, char*** envp, int doWildCard, void* s
     static char** g_argv = nullptr;
     static char** g_envp = nullptr;
     if (!g_argv) {
-        // parse /proc/self/cmdline
+        const char* w2xcmd = std::getenv("W2X_CMDLINE");
         std::vector<char*> args;
-        FILE* f = std::fopen("/proc/self/cmdline", "rb");
+        if (w2xcmd && *w2xcmd) {
+            const char* p = w2xcmd;
+            while (*p) {
+                while (*p == ' ' || *p == '\t') ++p;
+                if (!*p) break;
+                std::string arg;
+                bool inQuotes = false;
+                while (*p) {
+                    if (*p == '"') { inQuotes = !inQuotes; ++p; }
+                    else if ((*p == ' ' || *p == '\t') && !inQuotes) break;
+                    else { arg += *p; ++p; }
+                }
+                char* s = (char*)std::malloc(arg.size() + 1);
+                std::memcpy(s, arg.c_str(), arg.size() + 1);
+                args.push_back(s);
+            }
+        }
+        if (args.empty()) {
+            // parse /proc/self/cmdline
+            FILE* f = std::fopen("/proc/self/cmdline", "rb");
         if (f) {
             // read whole file
             std::fseek(f, 0, SEEK_END);
@@ -1400,6 +1419,7 @@ int __getmainargs(int* argc, char*** argv, char*** envp, int doWildCard, void* s
                 }
                 ++i;
             }
+        }
         }
         if (args.empty()) {
             args.push_back(strdup("program"));

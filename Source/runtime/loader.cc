@@ -862,7 +862,8 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
 // Rebuild a Windows-style command line ("prog.exe" arg1 "arg two" ...) for
 // GetCommandLineW/A, quoted the way the Windows CRT's argv splitter expects.
 std::string buildCmdLine(const std::string& program,
-                         const std::vector<std::string>& appArgs) {
+                         const std::vector<std::string>& appArgs,
+                         bool injectFlutterArgs) {
     std::string out;
     auto append = [&out](const std::string& tok) {
         bool quote = tok.empty() ||
@@ -881,8 +882,10 @@ std::string buildCmdLine(const std::string& program,
     };
     append(program);
     for (const auto& a : appArgs) append(a);
-    append("--enable-software-rendering");
-    append("--no-enable-impeller");
+    if (injectFlutterArgs) {
+        append("--enable-software-rendering");
+        append("--no-enable-impeller");
+    }
     if (!out.empty()) out.pop_back();
     return out;
 }
@@ -1020,11 +1023,19 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
         win32toposix_error("image has no entry point; nothing to execute", false);
     }
 
-    std::string cmd = buildCmdLine(program, appArgs);
+    bool isFlutter = false;
+    for (const auto& m : info.modules) {
+        std::string lower = m.dllName;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (lower.find("flutter") != std::string::npos) { isFlutter = true; break; }
+    }
+    std::string cmd = buildCmdLine(program, appArgs, isFlutter);
     ::setenv("W2X_CMDLINE", cmd.c_str(), 1);
-    ::setenv("FLUTTER_ENGINE_SWITCHES", "2", 1);
-    ::setenv("FLUTTER_ENGINE_SWITCH_1", "--enable-software-rendering", 1);
-    ::setenv("FLUTTER_ENGINE_SWITCH_2", "--no-enable-impeller", 1);
+    if (isFlutter) {
+        ::setenv("FLUTTER_ENGINE_SWITCHES", "2", 1);
+        ::setenv("FLUTTER_ENGINE_SWITCH_1", "--enable-software-rendering", 1);
+        ::setenv("FLUTTER_ENGINE_SWITCH_2", "--no-enable-impeller", 1);
+    }
     // Prefer X11 (xcb) on a DISPLAY so emulated windows are real X windows.
     if (::getenv("DISPLAY")) ::setenv("QT_QPA_PLATFORM", "xcb", 0);
 
