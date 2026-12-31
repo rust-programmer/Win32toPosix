@@ -1175,13 +1175,7 @@ int GetVolumeInformationW(
     }
 
     if (lpFileSystemNameBuffer && nFileSystemNameSize > 0) {
-        QString fsType;
-        switch (stats.f_type) {
-            case 0xEF53:     fsType = QStringLiteral("EXT4"); break;
-            case 0x4d44:     fsType = QStringLiteral("FAT32"); break;
-            case 0x5346544e: fsType = QStringLiteral("NTFS"); break;
-            default:         fsType = QStringLiteral("POSIX-FS"); break;
-        }
+        QString fsType = QStringLiteral("POSIX-FS");
 
         int copyLen = std::min((int)nFileSystemNameSize - 1, (int)fsType.length());
         memcpy(lpFileSystemNameBuffer, fsType.utf16(), copyLen * sizeof(char16_t));
