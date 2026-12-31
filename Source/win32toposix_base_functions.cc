@@ -1,34 +1,68 @@
 #include <iostream>
 #include <string>
 #include <cstdlib>
+#include <unistd.h>
 #include "win32toposix_base_functions.hh"
 
-// We use the block here to FORCIBLY tell the compiler 
-// these are C-compatible exports.
+namespace {
+// Returns true when the given stream is attached to a terminal, so we can
+// safely emit ANSI colour codes.
+bool isTty(FILE* stream) {
+    return isatty(fileno(stream)) != 0;
+}
+
+const char* colorFor(FILE* stream, const char* code) {
+    return isTty(stream) ? code : "";
+}
+
+const char* resetFor(FILE* stream) {
+    return isTty(stream) ? "\033[0m" : "";
+}
+} // namespace
+
 extern "C" {
 
 int win32toposix_debug(const char* message) {
-    std::cout << "[WIN32TOPOSIX] [DEBUG] " << message << std::endl;
+    const char* msg = message ? message : "(null)";
+    std::cout << colorFor(stdout, "\033[36m") << "[win32toposix] "
+              << colorFor(stdout, "\033[1m") << "debug" << resetFor(stdout)
+              << colorFor(stdout, "\033[36m") << ": " << msg << resetFor(stdout)
+              << std::endl;
     return 0;
 }
 
 int win32toposix_info(const char* message) {
-    std::cout << "[WIN32TOPOSIX] [INFO] " << message << std::endl;
+    const char* msg = message ? message : "(null)";
+    std::cout << colorFor(stdout, "\033[32m") << "[win32toposix] "
+              << colorFor(stdout, "\033[1m") << "info" << resetFor(stdout)
+              << colorFor(stdout, "\033[32m") << ": " << msg << resetFor(stdout)
+              << std::endl;
     return 0;
 }
 
 int win32toposix_warning(const char* message) {
-    std::cerr << "[WIN32TOPOSIX] [WARNING] " << message << std::endl;
+    const char* msg = message ? message : "(null)";
+    std::cerr << colorFor(stderr, "\033[33m") << "[win32toposix] "
+              << colorFor(stderr, "\033[1m") << "warning" << resetFor(stderr)
+              << colorFor(stderr, "\033[33m") << ": " << msg << resetFor(stderr)
+              << std::endl;
     return 0;
 }
 
 int win32toposix_error(const char* message, bool is_fatal) {
-    std::cerr << "[WIN32TOPOSIX] [ERROR] " << message << std::endl;
+    const char* msg = message ? message : "(null)";
+    std::cerr << colorFor(stderr, "\033[31m") << "[win32toposix] "
+              << colorFor(stderr, "\033[1m") << "error" << resetFor(stderr)
+              << colorFor(stderr, "\033[31m") << ": " << msg << resetFor(stderr)
+              << std::endl;
     if (is_fatal) {
-        std::cerr << "[WIN32TOPOSIX] [ERROR] Fatal, aborting..." << std::endl;
-        abort();
+        std::cerr << colorFor(stderr, "\033[31m")
+                  << "[win32toposix] fatal error, aborting..." << resetFor(stderr)
+                  << std::endl;
+        std::abort();
     }
-    exit(1);
+    std::exit(1);
+    return 1;
 }
 
 } // extern "C"

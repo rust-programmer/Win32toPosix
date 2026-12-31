@@ -187,7 +187,7 @@ add_executable(win32toposix-run
     Source/runtime/pe_parser.cc
 )
 target_compile_features(win32toposix-run PRIVATE cxx_std_17)
-target_link_libraries(win32toposix-run PRIVATE ${CMAKE_DL_LIBS} pe_dll_core)
+target_link_libraries(win32toposix-run PRIVATE ${CMAKE_DL_LIBS} pe_dll_core win32toposix_base)
 set_target_properties(win32toposix-run PROPERTIES
     OUTPUT_NAME win32toposix-run
     BUILD_RPATH   "$ORIGIN"

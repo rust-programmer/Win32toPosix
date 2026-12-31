@@ -1,5 +1,6 @@
 #include "pe_parser.hh"
 #include "pe_dll.hh"
+#include "../win32toposix_base_functions.hh"
 
 #include <dlfcn.h>
 #include <unistd.h>
@@ -1212,7 +1213,7 @@ int main(int argc, char** argv) {
         // Actually execute the Windows image: this is what the compatibility
         // layer is for. --no-run keeps the historical verify-only behaviour.
         if (!opts.noRun && info.isExecutable && info.isPe32Plus &&
-            info.entryPointRva != 0) {
+            info.entryPointRva != 0 && !vr.hadError) {
             g_execSearchDirs = &searchDirs;
             // Grow the main thread's committed stack so Dart's OSThread
             // constructor (which reads the committed [stack] region via
@@ -1253,6 +1254,8 @@ int main(int argc, char** argv) {
                 pthread_attr_destroy(&attr);
                 pthread_join(tid, nullptr);
             }
+        } else if (!opts.noRun && info.isExecutable && vr.hadError) {
+            win32toposix_error("image failed to load; refusing to launch", false);
         } else if (!opts.noRun && info.isExecutable && !info.isPe32Plus) {
             std::fprintf(stdout,
                          "%s [ERROR] cannot execute: 32-bit (PE32) images are not supported on this x86-64 Linux host\n",
