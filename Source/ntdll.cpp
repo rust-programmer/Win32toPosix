@@ -1,5 +1,6 @@
 #include "windows.h"
 #include "win32_path.hh"
+#include "runtime/pe_dll.hh"
 
 #include <QString>
 #include <cstdint>
@@ -10,6 +11,8 @@
 #include <sys/stat.h>
 #include <cstdlib>
 #include <ctime>
+#include <map>
+#include <mutex>
 #include <execinfo.h>
 #include <dlfcn.h>
 
@@ -286,15 +289,37 @@ unsigned short RtlCaptureStackBackTrace(unsigned long FramesToSkip, unsigned lon
     }
     return (unsigned short)out;
 }
+namespace {
+struct W2xGrowableFunctionTable {
+    void* functionTable = nullptr;
+    unsigned long entryCount = 0;
+    unsigned long maximumEntryCount = 0;
+    unsigned long long rangeBase = 0;
+    unsigned long long rangeEnd = 0;
+};
+std::mutex g_growableTablesMutex;
+std::map<void*, W2xGrowableFunctionTable> g_growableTables;
+} // namespace
+
 long RtlAddGrowableFunctionTable(void** DynamicFunctionTable, void* FunctionTable,
                                  unsigned long EntryCount, unsigned long MaximumEntryCount,
                                  unsigned long long RangeBase, unsigned long long RangeEnd) {
-    (void)DynamicFunctionTable; (void)FunctionTable; (void)EntryCount;
-    (void)MaximumEntryCount; (void)RangeBase; (void)RangeEnd;
-    return 0; // STATUS_SUCCESS
+    if (!DynamicFunctionTable) return kStatusInvalidParameter;
+    auto* t = new W2xGrowableFunctionTable{FunctionTable, EntryCount, MaximumEntryCount, RangeBase, RangeEnd};
+    {
+        std::lock_guard<std::mutex> lk(g_growableTablesMutex);
+        g_growableTables[t] = *t;
+    }
+    *DynamicFunctionTable = t;
+    return kStatusSuccess;
 }
 void RtlDeleteGrowableFunctionTable(void* DynamicFunctionTable) {
-    (void)DynamicFunctionTable;
+    if (!DynamicFunctionTable) return;
+    {
+        std::lock_guard<std::mutex> lk(g_growableTablesMutex);
+        g_growableTables.erase(DynamicFunctionTable);
+    }
+    delete (W2xGrowableFunctionTable*)DynamicFunctionTable;
 }
 
 } // extern "C"
@@ -452,7 +477,30 @@ int32_t NtSetEaFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock, void* Buf
 
 int32_t NtSetInformationFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock, void* FileInformation,
                              uint32_t Length, uint32_t FileInformationClass) {
-    (void)FileHandle; (void)IoStatusBlock; (void)FileInformation; (void)Length; (void)FileInformationClass;
+    int fd = (int)(intptr_t)FileHandle;
+    if (FileInformationClass == 10 && FileInformation && Length >= 8) {
+        // FilePositionInformation
+        int64_t* pos = (int64_t*)FileInformation;
+        off_t r = lseek(fd, (off_t)*pos, SEEK_SET);
+        if (r < 0) {
+            if (IoStatusBlock) { IoStatusBlock->Status = errnoToNtStatus(errno); IoStatusBlock->Information = 0; }
+            return errnoToNtStatus(errno);
+        }
+    } else if (FileInformationClass == 13 && FileInformation && Length >= 1) {
+        // FileDispositionInformation: delete on close
+        unsigned char del = *(unsigned char*)FileInformation;
+        if (del) {
+            char procPath[64];
+            snprintf(procPath, sizeof(procPath), "/proc/self/fd/%d", fd);
+            char realPath[4096];
+            ssize_t n = readlink(procPath, realPath, sizeof(realPath) - 1);
+            if (n > 0) {
+                realPath[n] = '\0';
+                unlink(realPath);
+            }
+        }
+    }
+    if (IoStatusBlock) { IoStatusBlock->Status = kStatusSuccess; IoStatusBlock->Information = 0; }
     return kStatusSuccess;
 }
 
@@ -558,7 +606,37 @@ void RtlCaptureContext(PCONTEXT ContextRecord) {
 }
 
 PRUNTIME_FUNCTION RtlLookupFunctionEntry(DWORD64 ControlPc, PDWORD64 ImageBase, PVOID HistoryTable) {
-    (void)ControlPc; (void)HistoryTable;
+    (void)HistoryTable;
+    uintptr_t base = 0;
+    const void* entry = w2x::w2xLookupFunctionEntry((uintptr_t)ControlPc, &base);
+    if (entry) {
+        if (ImageBase) *ImageBase = (DWORD64)base;
+        return const_cast<PRUNTIME_FUNCTION>(static_cast<const RUNTIME_FUNCTION*>(entry));
+    }
+    // Search growable function tables registered by the caller.
+    std::lock_guard<std::mutex> lk(g_growableTablesMutex);
+    for (auto& kv : g_growableTables) {
+        const auto& t = kv.second;
+        if (t.functionTable == nullptr) continue;
+        bool inRange = (t.rangeBase == 0 && t.rangeEnd == 0) ||
+                       (ControlPc >= t.rangeBase && (t.rangeEnd == 0 || ControlPc < t.rangeEnd));
+        if (!inRange) continue;
+        auto* table = static_cast<RUNTIME_FUNCTION*>(t.functionTable);
+        for (unsigned long i = 0; i < t.entryCount; ++i) {
+            DWORD64 begin = t.rangeBase + table[i].BeginAddress;
+            DWORD64 end = t.rangeBase + table[i].EndAddress;
+            if (table[i].BeginAddress >= t.rangeBase && table[i].BeginAddress < (t.rangeBase + (1ULL<<32))) {
+                // already absolute
+            } else {
+                begin = table[i].BeginAddress;
+                end = table[i].EndAddress;
+            }
+            if (ControlPc >= begin && ControlPc < end) {
+                if (ImageBase) *ImageBase = (DWORD64)t.rangeBase;
+                return &table[i];
+            }
+        }
+    }
     if (ImageBase) *ImageBase = 0;
     return nullptr;
 }
@@ -567,10 +645,16 @@ PVOID RtlVirtualUnwind(DWORD HandlerType, DWORD64 ImageBase, DWORD64 ControlPc,
                        PRUNTIME_FUNCTION FunctionEntry, PCONTEXT ContextRecord,
                        PVOID* HandlerData, PDWORD64 EstablisherFrame, PVOID ContextPointers) {
     (void)HandlerType; (void)ImageBase; (void)ControlPc; (void)FunctionEntry;
-    (void)ContextRecord; (void)ContextPointers;
-    if (HandlerData) *HandlerData = nullptr;
-    if (EstablisherFrame) *EstablisherFrame = 0;
-    return nullptr;
+    (void)ContextPointers;
+    if (!ContextRecord) return nullptr;
+    uintptr_t estab = 0;
+    void* handler = nullptr;
+    void* handlerData = nullptr;
+    uintptr_t frameBase = 0;
+    w2x::w2xVirtualUnwind(ContextRecord, &estab, &handler, &handlerData, &frameBase);
+    if (HandlerData) *HandlerData = handlerData;
+    if (EstablisherFrame) *EstablisherFrame = (DWORD64)estab;
+    return handler;
 }
 
 void RtlUnwind(void* TargetFrame, void* TargetIp, void* ExceptionRecord, void* ReturnValue) {
