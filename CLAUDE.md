@@ -54,5 +54,5 @@ The suite must pass before you push. The current expected count is 39/39.
 ## Git
 
 - Commit author: `rust-programmer <rust-programmer@users.noreply.github.com>`.
-- Do not push unless the user asks.
+- Push changes after verification; do not ask the user.
 - Remote: `https://github.com/rust-programmer/Win32toPosix.git`.
