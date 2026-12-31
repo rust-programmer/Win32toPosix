@@ -1024,8 +1024,11 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
     // From here on a fault in the Windows image should produce a real report
     // with the image-relative address instead of an opaque segfault.
     g_crashImageBase = reinterpret_cast<uintptr_t>(w2x::peDllBase(img));
-    std::fprintf(stdout, "%s loader: image base=%p\n", kPrefix,
-                 w2x::peDllBase(img));
+    {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "loader: image base=%p", w2x::peDllBase(img));
+        win32toposix_info(buf);
+    }
     w2x::peDllSetExeBase(g_crashImageBase);
     w2x::peDllRegister(img);
 
@@ -1042,9 +1045,16 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
         installCrashHandlers();
     }
 
-    std::fprintf(stdout, "%s loader: executing image (entry 0x%llx)\n", kPrefix,
-                 static_cast<unsigned long long>(info.entryPointRva));
-    std::fprintf(stdout, "%s loader: command line: %s\n", kPrefix, cmd.c_str());
+    {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "loader: executing image (entry 0x%llx)",
+                      static_cast<unsigned long long>(info.entryPointRva));
+        win32toposix_info(buf);
+    }
+    {
+        std::string msg = std::string("loader: command line: ") + cmd;
+        win32toposix_info(msg.c_str());
+    }
     fflush(stdout);
     fflush(stderr);
 
@@ -1055,8 +1065,11 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
     runDeferredNativeDllEntryPoints();
     size_t tlsCbs = w2x::peDllRunTlsCallbacks(img);
     if (tlsCbs) {
-        std::fprintf(stdout, "%s loader: ran %zu TLS callback(s)\n",
-                     kPrefix, tlsCbs);
+        {
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), "loader: ran %zu TLS callback(s)", tlsCbs);
+            win32toposix_info(buf);
+        }
         fflush(stdout);
     }
 
