@@ -48,24 +48,27 @@ CMakeLists.txt                 Builds one .so per DLL + loader + examples
 
 ## Building
 
-Requires Qt6 (Core/Gui/Widgets), FreeType, X11, OpenGL, CMake and a C++17
-compiler. Install these packages first, then build from source:
+Requires Qt6 (Core/Gui/Widgets), FreeType, X11, OpenGL, xkbcommon, systemd
+and libcap development packages, plus CMake and a C++17 compiler. Install
+these packages first, then build from source:
 
 Debian 12 / Linux Mint 21 or newer / Ubuntu 22.04 or newer:
 
 ```sh
 sudo apt install build-essential cmake pkg-config qt6-base-dev \
-    libfreetype-dev libgl-dev libx11-dev
-cmake -S . -B Build
+    libfreetype-dev libgl-dev libx11-dev libxkbcommon-dev \
+    libsystemd-dev libcap-dev
+cmake -S . -B Build -DWIN32TOPOSIX_INIT_SYSTEM=systemd
 cmake --build Build -j$(nproc)
 ```
 
 Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake qt6-qtbase-devel freetype-devel \
-    mesa-libGL-devel libX11-devel
-cmake -S . -B Build
+sudo dnf install gcc-c++ cmake pkgconf-pkg-config qt6-qtbase-devel \
+    freetype-devel mesa-libGL-devel libX11-devel libxkbcommon-devel \
+    systemd-devel libcap-devel
+cmake -S . -B Build -DWIN32TOPOSIX_INIT_SYSTEM=systemd
 cmake --build Build -j$(nproc)
 ```
 
