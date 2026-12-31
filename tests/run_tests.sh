@@ -180,7 +180,8 @@ expect "advapi32 security functionality" 0 "ALL PASS" "$TMPD/advapi32_security_t
 
 g++ -std=gnu++17 -O0 -fPIC "$REPO_DIR/tests/fixtures/gdiplus_batch_test.cpp" -o "$TMPD/gdiplus_batch_test" \
     -L"$BUILD" -lgdiplus -Wl,-rpath,"$BUILD" -ldl -pthread \
-    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/qt6 \
+    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/x86_64-linux-gnu/qt6/QtCore -I/usr/include/x86_64-linux-gnu/qt6/QtGui -I/usr/include/x86_64-linux-gnu/qt6/QtWidgets \
+    -I/usr/include/qt6 -I/usr/include/qt6/QtCore -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtWidgets \
     $(pkg-config --cflags --libs Qt6Widgets Qt6Gui 2>/dev/null || echo)
 expect "gdiplus batch functionality" 0 "ALL PASS" "$TMPD/gdiplus_batch_test"
 
@@ -198,7 +199,8 @@ expect "VCRUNTIME140_1 functionality" 0 "ALL PASS" "$TMPD/vcruntime140_1_test"
 
 g++ -std=gnu++17 -O0 "$REPO_DIR/tests/fixtures/exc_batch_test.cpp" -o "$TMPD/exc_batch_test" \
     -L"$BUILD" -lkernel32 -Wl,-rpath,"$BUILD" -ldl -pthread \
-    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/qt6 \
+    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/x86_64-linux-gnu/qt6/QtCore -I/usr/include/x86_64-linux-gnu/qt6/QtGui -I/usr/include/x86_64-linux-gnu/qt6/QtWidgets \
+    -I/usr/include/qt6 -I/usr/include/qt6/QtCore -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtWidgets \
     $(pkg-config --cflags --libs Qt6Core 2>/dev/null || echo)
 expect "Win32 exception delivery (VEH/RaiseException/signals)" 0 "ALL PASS" "$TMPD/exc_batch_test"
 
@@ -223,7 +225,8 @@ fi
 echo "== 13. x64 SEH dispatch + table-driven unwinding =="
 g++ -std=gnu++17 -O0 "$REPO_DIR/tests/fixtures/seh_batch_test.cpp" -o "$TMPD/seh_batch_test" \
     -L"$BUILD" -lkernel32 -lvcruntime140 -Wl,-rpath,"$BUILD" -ldl -pthread \
-    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/qt6 \
+    -I/usr/include/x86_64-linux-gnu/qt6 -I/usr/include/x86_64-linux-gnu/qt6/QtCore -I/usr/include/x86_64-linux-gnu/qt6/QtGui -I/usr/include/x86_64-linux-gnu/qt6/QtWidgets \
+    -I/usr/include/qt6 -I/usr/include/qt6/QtCore -I/usr/include/qt6/QtGui -I/usr/include/qt6/QtWidgets \
     $(pkg-config --cflags --libs Qt6Core 2>/dev/null || echo)
 if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && [ -f "$TMPD/minimal_winmain.exe" ]; then
     expect "SEH dispatch + real-image unwind" 0 "ALL PASS" \
