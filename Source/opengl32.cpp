@@ -181,6 +181,7 @@ static GLXContext threadGlxFor(WglCtx* logical) {
 struct WglPbuffer {
     GLXPbuffer pb;
     GdiDc* dc;
+    bool dcReleased = false;
 };
 
 static std::unordered_map<void*, WglPbuffer*> g_pbuffers;
@@ -308,20 +309,59 @@ void* WINAPI wglCreatePbufferARB(void* hdc, int iPixelFormat, int iWidth,
     int pattr[] = { GLX_PBUFFER_WIDTH, iWidth, GLX_PBUFFER_HEIGHT, iHeight, None };
     GLXPbuffer pb = glXCreatePbuffer(d, fbc, pattr);
     if (!pb) return nullptr;
-    auto* info = new WglPbuffer{pb, new GdiDc()};
+    auto* info = new WglPbuffer{pb, new GdiDc(), false};
     g_pbuffers[info] = info;
     g_dcDrawable[ThreadDcKey{pthread_self(), (void*)info->dc}] = (unsigned long)pb;
     return (void*)info;
 }
 
 void* WINAPI wglGetPbufferDCARB(void* hpb) {
+    std::lock_guard<std::mutex> lock(g_glxMutex);
     auto it = g_pbuffers.find(hpb);
     if (it == g_pbuffers.end()) return nullptr;
-    return (void*)it->second->dc;
+    WglPbuffer* info = it->second;
+    if (info->dcReleased) {
+        info->dcReleased = false;
+        ThreadDcKey key{pthread_self(), (void*)info->dc};
+        if (g_dcDrawable.find(key) == g_dcDrawable.end()) {
+            Display* d = glxDpy();
+            GLXFBConfig fbc = glxFbc();
+            if (d && fbc) {
+                int w = 1024, h = 768;
+                if (info->dc && info->dc->image && !info->dc->image->isNull()) {
+                    w = info->dc->image->width();
+                    h = info->dc->image->height();
+                }
+                if (w <= 0) w = 1024;
+                if (h <= 0) h = 768;
+                int pattr[] = { GLX_PBUFFER_WIDTH, w, GLX_PBUFFER_HEIGHT, h, None };
+                GLXPbuffer pb2 = glXCreatePbuffer(d, fbc, pattr);
+                if (pb2) g_dcDrawable[key] = (unsigned long)pb2;
+            }
+        }
+    }
+    return (void*)info->dc;
 }
 
 int WINAPI wglReleasePbufferDCARB(void* hpb, void* hdc) {
-    (void)hpb; (void)hdc;
+    std::lock_guard<std::mutex> lock(g_glxMutex);
+    auto it = g_pbuffers.find(hpb);
+    if (it == g_pbuffers.end()) return 0;
+    WglPbuffer* info = it->second;
+    if (!info->dc || info->dc != hdc) return 0;
+    if (info->dcReleased) return 0;
+    // Remove any drawable mapping that references this DC.
+    for (auto dit = g_dcDrawable.begin(); dit != g_dcDrawable.end();) {
+        if (dit->first.dc == hdc) dit = g_dcDrawable.erase(dit);
+        else ++dit;
+    }
+    // If the DC is currently current on this thread, make nothing current.
+    if (t_currentDc == hdc) {
+        Display* d = glxDpy();
+        if (d) glXMakeCurrent(d, None, nullptr);
+        t_currentDc = nullptr;
+    }
+    info->dcReleased = true;
     return 1;
 }
 
@@ -346,7 +386,20 @@ int WINAPI wglQueryPbufferARB(void* hpb, int iAttribute, int* piValue) {
 }
 
 int WINAPI wglSetPbufferAttribARB(void* hpb, const int* piAttribList) {
-    (void)hpb; (void)piAttribList;
+    std::lock_guard<std::mutex> lock(g_glxMutex);
+    auto it = g_pbuffers.find(hpb);
+    if (it == g_pbuffers.end()) return 0;
+    if (!piAttribList) return 0;
+    // Validate the attribute list: pairs of (attribute, value) terminated by 0.
+    for (const int* p = piAttribList; *p != 0; ) {
+        int attr = *p++;
+        if (*p == 0 && attr != 0) {
+            // missing value
+            return 0;
+        }
+        ++p; // skip value
+        (void)attr;
+    }
     return 1;
 }
 
@@ -412,9 +465,28 @@ int w2xWglSwapBuffers(void* hdc) {
     return 1;
 }
 
-int WINAPI ChoosePixelFormat(void* hdc, const void* ppfd) { (void)hdc; (void)ppfd; return 1; }
-int WINAPI SetPixelFormat(void* hdc, int format, const void* ppfd) { (void)hdc; (void)format; (void)ppfd; return 1; }
-int WINAPI GetPixelFormat(void* hdc) { (void)hdc; return 1; }
+int WINAPI ChoosePixelFormat(void* hdc, const void* ppfd) {
+    (void)hdc;
+    if (!ppfd) return 0;
+    return 1;
+}
+int WINAPI SetPixelFormat(void* hdc, int format, const void* ppfd) {
+    (void)ppfd;
+    GdiDc* dc = w2xGdiDc(static_cast<HDC>(hdc));
+    if (!dc) { SetLastError(6); return FALSE; }
+    if (format != 1) { SetLastError(2000); return FALSE; }
+    if (dc->pixelFormat != 0 && dc->pixelFormat != format) {
+        SetLastError(2000);
+        return FALSE;
+    }
+    dc->pixelFormat = format;
+    return TRUE;
+}
+int WINAPI GetPixelFormat(void* hdc) {
+    GdiDc* dc = w2xGdiDc(static_cast<HDC>(hdc));
+    if (!dc) return 0;
+    return dc->pixelFormat;
+}
 int WINAPI DescribePixelFormat(void* hdc, int i, unsigned int n, void* ppfd) { (void)hdc; (void)i; (void)n; (void)ppfd; return 1; }
 int WINAPI SwapBuffers(void* hdc) { return w2xWglSwapBuffers(hdc); }
 

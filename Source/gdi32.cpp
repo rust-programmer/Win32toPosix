@@ -377,7 +377,12 @@ static void w2xFillPfd(void* ppfd, unsigned int nBytes) {
     p->iLayerType = 0; // PFD_MAIN_PLANE
 }
 
-int ChoosePixelFormat(void* hdc, const void* ppfd) { (void)hdc; (void)ppfd; return 1; }
+int ChoosePixelFormat(void* hdc, const void* ppfd) {
+    (void)hdc;
+    if (!ppfd) return 0;
+    // Only one pixel format is supported by this port.
+    return 1;
+}
 int DescribePixelFormat(void* hdc, int iPixelFormat, unsigned int nBytes, void* ppfd) { (void)hdc; (void)iPixelFormat; w2xFillPfd(ppfd, nBytes); return 1; }
 int GetDeviceCaps(void* hdc, int index) {
     GdiDc* dc = w2xGdiDc(hdc);
@@ -480,7 +485,11 @@ unsigned int GetPixel(void* hdc, int x, int y) {
     QRgb px = img->pixel(x, y);
     return RGB(qRed(px), qGreen(px), qBlue(px));
 }
-int GetPixelFormat(void* hdc) { (void)hdc; return 1; }
+int GetPixelFormat(void* hdc) {
+    GdiDc* dc = w2xGdiDc(hdc);
+    if (!dc) return 0;
+    return dc->pixelFormat;
+}
 BOOL PatBlt(void* hdc, int x, int y, int w, int h, unsigned int rop) {
     GdiDc* dc = w2xGdiDc(hdc);
     QImage* img = w2xGdiImage(dc);
@@ -566,7 +575,18 @@ unsigned int SetPixel(void* hdc, int x, int y, unsigned int color) {
     }
     return prevColor;
 }
-BOOL SetPixelFormat(void* hdc, int format, const void* ppfd) { (void)hdc; (void)format; (void)ppfd; return TRUE; }
+BOOL SetPixelFormat(void* hdc, int format, const void* ppfd) {
+    (void)ppfd;
+    GdiDc* dc = w2xGdiDc(hdc);
+    if (!dc) { SetLastError(6); return FALSE; } // ERROR_INVALID_HANDLE
+    if (format != 1) { SetLastError(2000); return FALSE; } // ERROR_INVALID_PIXEL_FORMAT
+    if (dc->pixelFormat != 0 && dc->pixelFormat != format) {
+        SetLastError(2000); // ERROR_INVALID_PIXEL_FORMAT
+        return FALSE;
+    }
+    dc->pixelFormat = format;
+    return TRUE;
+}
 BOOL SwapBuffers(void* hdc) { w2xWglSwapBuffers(hdc); return TRUE; }
 
 } // extern "C"

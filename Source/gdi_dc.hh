@@ -44,6 +44,7 @@ struct GdiDc {
     QColor    bkColor = QColor(255, 255, 255);
     int       bkMode = 2;            // OPAQUE
     QPoint    curPos;
+    int       pixelFormat = 0;       // selected OpenGL pixel format (0 = none)
 };
 
 inline GdiDc* w2xGdiDc(HDC hdc) {
