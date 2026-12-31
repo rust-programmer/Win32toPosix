@@ -387,8 +387,6 @@ WINBASEAPI HANDLE WINAPI CreateFileW(
     DWORD dwFlagsAndAttributes,
     HANDLE hTemplateFile
 ) {
-    win32toposix_info("Win32 API call detected, wrapping it...");
-    win32toposix_debug("CreateFileW() -> open()");
     int flags = 0;
     mode_t mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 
