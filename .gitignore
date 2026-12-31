@@ -41,3 +41,7 @@ Thumbs.db
 .claude/
 .aider*
 .continue/
+
+# Rufus temporary artifacts
+.Ruf*
+Ruf*
