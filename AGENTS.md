@@ -39,7 +39,7 @@ directory unless asked.
 Run all tests against an existing build:
 
 ```sh
-bash tests/run_tests.sh /home/rust-programmer/Win32toPosix/Build
+bash tests/run_tests.sh Build
 ```
 
 The suite must pass before you push. The current expected count is 39/39.

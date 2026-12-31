@@ -5,6 +5,7 @@ set -u
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${1:-$REPO_DIR/Build}"
+BUILD="$(cd "$BUILD" && pwd)"
 LOADER="$BUILD/win32toposix-run"
 MKPE="$REPO_DIR/tests/mkpe.py"
 PEOUT="$BUILD/tests_pe"
