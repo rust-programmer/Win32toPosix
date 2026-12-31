@@ -17,9 +17,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config \
-            qt6-base-dev libfreetype-dev libgl-dev libx11-dev
+            qt6-base-dev libfreetype-dev libgl-dev libx11-dev libxkbcommon-dev
       - name: Configure
-        run: cmake -S . -B Build
+        run: cmake -S . -B Build -DWIN32TOPOSIX_INIT_SYSTEM=systemd
       - name: Build
         run: cmake --build Build -j$(nproc)
       - name: Test
