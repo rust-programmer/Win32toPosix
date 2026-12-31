@@ -341,7 +341,7 @@ static void discoverFontsLocked() {
     if (g_discovered) return;
     g_discovered = true;
     if (!g_ft && FT_Init_FreeType(&g_ft) != 0) {
-        std::fprintf(stderr, "[dwrite] FT_Init_FreeType failed\n");
+        
         return;
     }
 
@@ -423,8 +423,7 @@ static void discoverFontsLocked() {
             if (idx >= 0 && idx < (int)g_fontToFamily.size()) g_fontToFamily[idx] = (int)fi;
         }
     }
-    std::fprintf(stderr, "[dwrite] discovered %zu fonts in %zu families\n",
-                 g_fonts.size(), g_families.size());
+    
 }
 
 // Adds one face from in-memory font data (used for Flutter asset fonts such as
@@ -1771,7 +1770,7 @@ static HRESULT W2X_MS Factory_CreateCustomFontCollection(void* self, void* colle
     }
     if (ev && ev[2]) ((FnComRelease)ev[2])(enumerator);
 
-    std::fprintf(stderr, "[dwrite] custom font collection: %zu families\n", coll->famNames.size());
+    
     *outCollection = coll;
     return S_OK;
 }

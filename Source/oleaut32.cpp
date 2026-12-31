@@ -21,7 +21,6 @@ BSTR WINAPI SysAllocString(const OLECHAR* sz) {
     // Layout: [4 bytes length] + [string data] + [2 bytes null terminator]
     uint8_t* fullBuffer = (uint8_t*)malloc(4 + byteLen + sizeof(OLECHAR));
     if (!fullBuffer) {
-        win32toposix_warning("SysAllocString: Out of memory");
         return NULL;
     }
 
@@ -48,13 +47,11 @@ uint32_t WINAPI SysStringLen(BSTR bstr) {
 }
 
 BSTR WINAPI SysAllocStringLen(const OLECHAR* pch, uint32_t len) {
-    win32toposix_info("SysAllocStringLen called");
 
     uint32_t byteLen = len * sizeof(OLECHAR);
 
     uint8_t* fullBuffer = (uint8_t*)malloc(4 + byteLen + sizeof(OLECHAR));
     if (!fullBuffer) {
-        win32toposix_warning("SysAllocStringLen: Out of memory");
         return NULL;
     }
 

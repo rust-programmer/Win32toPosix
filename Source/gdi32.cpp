@@ -316,7 +316,7 @@ HGDIOBJ CreateFontIndirectW(const LOGFONTW* lplf) {
 
 HBITMAP CreateDIBSection(HDC hdc, const BITMAPINFO* pbmi, UINT usage,
                          void** ppvBits, HANDLE hSection, DWORD offset) {
-    fprintf(stderr, "[gdi32] CreateDIBSection usage=%u\n", (unsigned)usage);
+    
     (void)hdc; (void)usage; (void)hSection; (void)offset;
     if (!pbmi) return nullptr;
     int w = pbmi->bmiHeader.biWidth;
@@ -503,9 +503,6 @@ BOOL PatBlt(void* hdc, int x, int y, int w, int h, unsigned int rop) {
     return TRUE;
 }
 int SetDIBitsToDevice(void* hdc, int xDest, int yDest, unsigned int w, unsigned int h, int xSrc, int ySrc, unsigned int uStartScan, unsigned int cScanLines, const void* lpvBits, const void* lpbmi, unsigned int ColorUse) {
-    static int presentLog = 0;
-    if (presentLog < 10) fprintf(stderr, "[gdi32] SetDIBitsToDevice hdc=%p dest=%d,%d %ux%u src=%d,%d scans=%u\n", hdc, xDest, yDest, w, h, xSrc, ySrc, cScanLines);
-    presentLog++;
     (void)ColorUse; (void)uStartScan;
     GdiDc* dc = w2xGdiDc(hdc);
     QImage* img = w2xGdiImage(dc);

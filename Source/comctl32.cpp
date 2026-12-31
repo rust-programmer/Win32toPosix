@@ -126,8 +126,7 @@ HRESULT TaskDialogIndirect(const TASKDIALOGCONFIG* pTaskConfig, int* pnButton,
         details += footer;
     }
 
-    fprintf(stderr, "[comctl32] TaskDialogIndirect: title=\"%s\" text=\"%s\"\n",
-            title.toUtf8().constData(), text.toUtf8().constData());
+    
 
     if (!QCoreApplication::instance() && !::getenv("DISPLAY")) {
         if (pnButton) *pnButton = pTaskConfig->nDefaultButton ? pTaskConfig->nDefaultButton : IDOK;

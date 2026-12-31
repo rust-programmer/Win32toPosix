@@ -23,7 +23,6 @@ static bool IsEqualProgID(LPCOLESTR progId1, const char16_t* progId2) {
 }
 
 HRESULT WINAPI CLSIDFromProgID(LPCOLESTR lpszProgID, LPCLSID lpclsid) {
-    win32toposix_info("CLSIDFromProgID called");
 
     if (!lpszProgID || !lpclsid) return E_POINTER;
 
@@ -33,7 +32,6 @@ HRESULT WINAPI CLSIDFromProgID(LPCOLESTR lpszProgID, LPCLSID lpclsid) {
     //     return S_OK;
     // }
 
-    win32toposix_warning("CLSIDFromProgID: ProgID not found");
     return CO_E_CLASSSTRING;
 }
 
@@ -299,10 +297,7 @@ HRESULT WINAPI CoCreateInstance(
         }
     }
 
-    fprintf(stderr, "[win32toposix] CoCreateInstance clsid={%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}\n",
-            (unsigned)rclsid.Data1, (unsigned)rclsid.Data2, (unsigned)rclsid.Data3,
-            rclsid.Data4[0], rclsid.Data4[1], rclsid.Data4[2], rclsid.Data4[3],
-            rclsid.Data4[4], rclsid.Data4[5], rclsid.Data4[6], rclsid.Data4[7]);
+    
     return REGDB_E_CLASSNOTREG;
 }
 

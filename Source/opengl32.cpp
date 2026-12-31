@@ -33,8 +33,7 @@ static Display* g_dpy = nullptr;
 static GLXFBConfig g_fbc = nullptr;
 
 static int glxIgnoreXError(Display*, XErrorEvent* e) {
-    fprintf(stderr, "[opengl32] X error ignored: opcode=%d code=%d\n",
-            (int)e->request_code, (int)e->error_code);
+    
     return 0;
 }
 
@@ -44,9 +43,9 @@ static Display* glxDpy() {
         g_dpy = XOpenDisplay(name);
         if (g_dpy) {
             XSetErrorHandler(glxIgnoreXError);
-            fprintf(stderr, "[opengl32] GLX display opened (%s)\n", name ? name : "null");
+            
         } else {
-            fprintf(stderr, "[opengl32] XOpenDisplay failed (%s)\n", name ? name : "null");
+            
         }
     }
     return g_dpy;
@@ -114,7 +113,7 @@ static unsigned long glxDrawableForDc(void* hdc) {
     int pattr[] = { GLX_PBUFFER_WIDTH, w, GLX_PBUFFER_HEIGHT, h, None };
     GLXPbuffer pb = glXCreatePbuffer(d, fbc, pattr);
     if (!pb) {
-        fprintf(stderr, "[opengl32] glXCreatePbuffer failed\n");
+        
         return 0;
     }
     g_dcDrawable[key] = (unsigned long)pb;
@@ -170,7 +169,7 @@ static GLXContext threadGlxFor(WglCtx* logical) {
     if (it != g_threadCtx.end()) return it->second;
     GLXContext c = createRootGlx(nullptr, logical->root);
     if (!c) {
-        fprintf(stderr, "[opengl32] failed to create per-thread shared GLX context\n");
+        
         return nullptr;
     }
     g_threadCtx[key] = c;
@@ -195,7 +194,7 @@ void* WINAPI wglCreateContext(void* hdc) {
         std::lock_guard<std::mutex> lock(g_ctxMutex);
         g_ctxSet[w] = w;
     }
-    fprintf(stderr, "[opengl32] wglCreateContext -> %p\n", (void*)w);
+    
     return (void*)w;
 }
 
@@ -208,7 +207,7 @@ void* WINAPI wglCreateContextAttribsARB(void* hdc, void* shareContext, const int
         std::lock_guard<std::mutex> lock(g_ctxMutex);
         g_ctxSet[w] = w;
     }
-    fprintf(stderr, "[opengl32] wglCreateContextAttribsARB share=%p -> %p\n", shareContext, (void*)w);
+    
     return (void*)w;
 }
 
@@ -234,7 +233,7 @@ int WINAPI wglDeleteContext(void* hrc) {
 
 int WINAPI wglMakeCurrent(void* hdc, void* hrc) {
     static int mc = 0;
-    if (mc < 25) fprintf(stderr, "[opengl32] wglMakeCurrent #%d tid=%lu hdc=%p hrc=%p\n", mc, (unsigned long)pthread_self(), hdc, hrc);
+    if (mc < 25) 
     mc++;
     Display* d = glxDpy();
     if (!d) return 0;
@@ -251,7 +250,7 @@ int WINAPI wglMakeCurrent(void* hdc, void* hrc) {
     if (!drawable) return 0;
     Bool ok = glXMakeCurrent(d, drawable, glxCtx);
     if (!ok) {
-        fprintf(stderr, "[opengl32] glXMakeCurrent failed (drawable=%lu)\n", drawable);
+        
         XSync(d, False);
         return 0;
     }
@@ -403,7 +402,7 @@ void* w2xWglDrawableForDc(void* hdc) {
 int w2xWglSwapBuffers(void* hdc) {
     static int count = 0;
     if (count < 5 || (count % 60) == 0) {
-        fprintf(stderr, "[opengl32] SwapBuffers #%d hdc=%p\n", count, hdc);
+        
     }
     count++;
     Display* d = glxDpy();

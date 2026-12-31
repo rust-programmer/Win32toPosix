@@ -44,8 +44,6 @@ extern "C" {
 // ---------------------------------------------------------------------------
 
 char* _itoa(int value, char* str, int radix) {
-    win32toposix_info("Win32 API call detected, wrapping it...");
-    win32toposix_warning("The _itoa function is custom here.");
     if (radix < 2 || radix > 36) {
         *str = '\0';
         return str;
@@ -81,7 +79,6 @@ char* _itoa(int value, char* str, int radix) {
         *ptr1++ = tmp_char;
     }
 
-    win32toposix_info("Function finished");
     return str;
 }
 

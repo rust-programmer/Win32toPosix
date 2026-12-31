@@ -293,8 +293,6 @@ HANDLE WINAPI CreateFileA(
     DWORD dwFlagsAndAttributes,
     HANDLE hTemplateFile)
 {
-    win32toposix_info("Win32 API call detected, wrapping it...");
-    win32toposix_debug("CreateFileA() -> open()");
     int flags = 0;
 
     if ((dwDesiredAccess & GENERIC_READ) && (dwDesiredAccess & GENERIC_WRITE)) {
@@ -335,7 +333,6 @@ HANDLE WINAPI CreateFileA(
         return INVALID_HANDLE_VALUE;
     }
 
-    win32toposix_info("Function finished");
     return (HANDLE)(intptr_t)fd;
 }
 
@@ -1455,7 +1452,6 @@ static w2x::PeDll* loadNativePeByPath(const std::string& path8, bool runEntry) {
     if (!dll) {
         std::string msg = "Cannot load native DLL as PE image: ";
         msg += err;
-        win32toposix_warning(msg.c_str());
         return nullptr;
     }
 
@@ -1463,9 +1459,7 @@ static w2x::PeDll* loadNativePeByPath(const std::string& path8, bool runEntry) {
     w2x::w2xRegisterImageForUnwind(reinterpret_cast<uintptr_t>(w2x::peDllBase(dll)), 0);
     w2x::peDllRunTlsCallbacks(dll);
     if (runEntry && !callDllEntryPoint(dll)) {
-        win32toposix_warning("DllMain(PROCESS_ATTACH) returned FALSE; module stays loaded");
     }
-    win32toposix_info("Loaded native Windows DLL as a PE/COFF image");
     return dll;
 }
 
@@ -1646,7 +1640,6 @@ BOOL WINAPI FreeLibrary(HMODULE hLibModule) {
     int result = dlclose(hLibModule);
 
     if (result != 0) {
-        win32toposix_warning("FreeLibrary: dlclose failed");
         return FALSE;
     }
 
@@ -1689,7 +1682,6 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
                         : w2x::peDllGetProcAddress(native, lpProcName);
 
         if (!raw) {
-            win32toposix_warning("GetProcAddress: symbol not exported by native DLL");
             return NULL;
         }
         if (callerIsWin64) {
@@ -1698,7 +1690,6 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
         std::string err;
         void* callable = w2x::peDllWrapWin64Function(raw, err);
         if (!callable) {
-            win32toposix_warning("GetProcAddress: could not build callable stub");
             return NULL;
         }
         return (FARPROC)callable;
@@ -4776,7 +4767,6 @@ void RtlUnwindEx(PVOID TargetFrame, PVOID TargetIp, PEXCEPTION_RECORD ExceptionR
     (void)HistoryTable;
     // Full SEH unwinding is driven through w2xDispatchFunctionBased() by the
     // runtime; a direct RtlUnwindEx call cannot be emulated safely here.
-    win32toposix_debug("RtlUnwindEx() stub reached; returning");
 }
 
 PVOID EncodePointer(PVOID Ptr) {
@@ -5209,7 +5199,7 @@ DWORD WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL bAlertabl
 void OutputDebugStringW(LPCWSTR lpOutputString) {
     if (!lpOutputString) return;
     QString s = QString::fromUtf16(lpOutputString);
-    fprintf(stderr, "[win32toposix] OutputDebugStringW: %s\n", s.toUtf8().constData());
+    
 }
 
 int GetLocaleInfoA(DWORD Locale, DWORD LCType, LPSTR lpLCData, int cchData) {
@@ -6790,7 +6780,7 @@ int GetLocaleInfoW(DWORD Locale, DWORD LCType, LPWSTR lpLCData, int cchData) {
 
 void OutputDebugStringA(LPCSTR lpOutputString) {
     if (!lpOutputString) return;
-    fprintf(stderr, "[win32toposix] OutputDebugStringA: %s\n", lpOutputString);
+    
 }
 
 BOOL AllocConsole(void) {
@@ -7964,7 +7954,6 @@ void RtlUnwind(PVOID TargetFrame, PVOID TargetIp, PEXCEPTION_RECORD ExceptionRec
     (void)ReturnValue;
     // RtlUnwind performs non-local control flow that cannot be emulated safely
     // on this platform; leave it as a documented no-op instead of jumping stacks.
-    win32toposix_debug("RtlUnwind() stub reached; returning");
 }
 
 ULONGLONG VerSetConditionMask(ULONGLONG dwlConditionMask, DWORD dwTypeBitMask, BYTE dwConditionMask) {
