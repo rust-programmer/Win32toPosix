@@ -263,6 +263,119 @@ int __CxxFrameHandler3(void* exceptionRecord, void* registrationRecord,
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// MSVC RTTI structures (x64 layout; pointers are stored as RVAs where noted).
+struct RTTITypeDescriptor {
+    void* pVFTable;
+    void* spare;
+    char name[1];
+};
+
+struct RTTIPMD {
+    int mdisp;
+    int pdisp;
+    int vdisp;
+};
+
+struct RTTIBaseClassDescriptor {
+    unsigned int pTypeDescriptor; // RVA
+    unsigned int numContainedBases;
+    RTTIPMD where;
+    unsigned int attributes;
+};
+
+struct RTTIClassHierarchyDescriptor {
+    unsigned int signature;
+    unsigned int attributes;
+    unsigned int numBaseClasses;
+    unsigned int pBaseClassArray; // RVA
+};
+
+struct RTTICompleteObjectLocator {
+    unsigned int signature;
+    unsigned int offset;
+    unsigned int cdOffset;
+    unsigned int pTypeDescriptor; // RVA
+    unsigned int pClassDescriptor; // RVA
+};
+
+void* __RTDynamicCast(void* inptr, long VfDelta, void* SrcType,
+                      void* TargetType, int isReference) {
+    if (!inptr) {
+        if (isReference) {
+            throw std::bad_cast();
+        }
+        return nullptr;
+    }
+
+    // Locate the vtable and its Complete Object Locator.
+    void** vtable = *reinterpret_cast<void***>(static_cast<char*>(inptr) + VfDelta);
+    if (!vtable) return nullptr;
+    const RTTICompleteObjectLocator* col =
+        reinterpret_cast<const RTTICompleteObjectLocator*>(vtable[-1]);
+    if (!col) {
+        // No RTTI available: only succeed on an exact type match.
+        if (SrcType == TargetType) return inptr;
+        if (isReference) throw std::bad_cast();
+        return nullptr;
+    }
+
+    // Resolve module base for RVA -> absolute conversion.
+    Dl_info info{};
+    void* moduleBase = nullptr;
+    if (dladdr(const_cast<void*>(reinterpret_cast<const void*>(col)), &info) && info.dli_fbase) {
+        moduleBase = info.dli_fbase;
+    } else {
+        moduleBase = const_cast<void*>(reinterpret_cast<const void*>(col));
+    }
+
+    const RTTITypeDescriptor* srcTd =
+        reinterpret_cast<const RTTITypeDescriptor*>(
+            static_cast<char*>(moduleBase) + col->pTypeDescriptor);
+    (void)srcTd;
+    (void)SrcType;
+
+    const RTTIClassHierarchyDescriptor* hierarchy =
+        reinterpret_cast<const RTTIClassHierarchyDescriptor*>(
+            static_cast<char*>(moduleBase) + col->pClassDescriptor);
+    if (!hierarchy) {
+        if (SrcType == TargetType) return inptr;
+        if (isReference) throw std::bad_cast();
+        return nullptr;
+    }
+
+    const unsigned int* baseArray =
+        reinterpret_cast<const unsigned int*>(
+            static_cast<const char*>(reinterpret_cast<const void*>(hierarchy)) +
+            /* pBaseClassArray is RVA from module base, not hierarchy */ 0);
+    // pBaseClassArray is an RVA relative to the module base.
+    const unsigned int* baseRvas =
+        reinterpret_cast<const unsigned int*>(
+            static_cast<char*>(moduleBase) + hierarchy->pBaseClassArray);
+
+    for (unsigned int i = 0; i < hierarchy->numBaseClasses; ++i) {
+        const RTTIBaseClassDescriptor* bcd =
+            reinterpret_cast<const RTTIBaseClassDescriptor*>(
+                static_cast<char*>(moduleBase) + baseRvas[i]);
+        const RTTITypeDescriptor* baseTd =
+            reinterpret_cast<const RTTITypeDescriptor*>(
+                static_cast<char*>(moduleBase) + bcd->pTypeDescriptor);
+        if (reinterpret_cast<const void*>(baseTd) == TargetType ||
+            reinterpret_cast<const void*>(baseTd) == SrcType && SrcType == TargetType) {
+            // Adjust pointer by the base class displacement.
+            char* result = static_cast<char*>(inptr) + VfDelta + bcd->where.mdisp;
+            return result;
+        }
+    }
+
+    if (SrcType == TargetType) {
+        return inptr;
+    }
+    if (isReference) {
+        throw std::bad_cast();
+    }
+    return nullptr;
+}
+
 } // extern "C"
 
 namespace {

@@ -444,6 +444,32 @@ WINBASEAPI HANDLE WINAPI CreateFileW(
     return (HANDLE)(intptr_t)fd;
 }
 
+WINBASEAPI HANDLE WINAPI CreateFile2(
+    LPCWSTR lpFileName,
+    DWORD dwDesiredAccess,
+    DWORD dwShareMode,
+    DWORD dwCreationDisposition,
+    LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams
+) {
+    DWORD flagsAndAttrs = 0;
+    LPVOID secAttrs = nullptr;
+    HANDLE templateFile = nullptr;
+    if (pCreateExParams && pCreateExParams->dwSize >= sizeof(CREATEFILE2_EXTENDED_PARAMETERS)) {
+        flagsAndAttrs = pCreateExParams->dwFileAttributes | pCreateExParams->dwFileFlags;
+        secAttrs = pCreateExParams->lpSecurityAttributes;
+        templateFile = pCreateExParams->hTemplateFile;
+    }
+    return CreateFileW(
+        lpFileName,
+        dwDesiredAccess,
+        dwShareMode,
+        secAttrs,
+        dwCreationDisposition,
+        flagsAndAttrs,
+        templateFile
+    );
+}
+
 // ---------------------------------------------------------------------------
 // File I/O (read / write / seek / size)
 // ---------------------------------------------------------------------------

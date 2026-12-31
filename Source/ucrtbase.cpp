@@ -657,6 +657,49 @@ int* _errno(void) {
     return &errno;
 }
 
+int __getmainargs(int* argc, char*** argv, char*** envp, int doWildCard, void* startupinfo);
+
+int* ___lc_codepage_func(void) {
+    static int g_codepage = 0; // CP_ACP
+    return &g_codepage;
+}
+
+char*** __p___argv(void) {
+    static char** g_argv = nullptr;
+    static int g_argc = 0;
+    if (!g_argv) {
+        char** envp = nullptr;
+        __getmainargs(&g_argc, &g_argv, &envp, 0, nullptr);
+    }
+    static char** g_argvPtr = nullptr;
+    g_argvPtr = g_argv;
+    static char*** g_ppArgv = &g_argvPtr;
+    return g_ppArgv;
+}
+
+int* __p___argc(void) {
+    static int g_argc = 0;
+    static char** g_argv = nullptr;
+    if (!g_argv) {
+        char** envp = nullptr;
+        __getmainargs(&g_argc, &g_argv, &envp, 0, nullptr);
+    }
+    static int* g_pArgc = &g_argc;
+    return g_pArgc;
+}
+
+char** _get_initial_narrow_environment(void) {
+    return environ;
+}
+
+int _get_stream_buffer_pointers(FILE* stream, char** base, char** ptr, size_t* count) {
+    if (base) *base = nullptr;
+    if (ptr) *ptr = nullptr;
+    if (count) *count = 0;
+    (void)stream;
+    return 0;
+}
+
 unsigned long* __doserrno(void) {
     static thread_local unsigned long g_doserrno = 0;
     return &g_doserrno;
