@@ -1356,6 +1356,18 @@ typedef struct _SP_DEVINFO_DATA {
     unsigned long Reserved;
 } SP_DEVINFO_DATA, *PSP_DEVINFO_DATA;
 
+typedef struct _SP_DEVICE_INTERFACE_DATA {
+    unsigned long cbSize;
+    GUID          InterfaceClassGuid;
+    unsigned long Flags;
+    unsigned long Reserved;
+} SP_DEVICE_INTERFACE_DATA, *PSP_DEVICE_INTERFACE_DATA;
+
+typedef struct _SP_DEVICE_INTERFACE_DETAIL_DATA_A {
+    unsigned long cbSize;
+    char          DevicePath[1];
+} SP_DEVICE_INTERFACE_DETAIL_DATA_A, *PSP_DEVICE_INTERFACE_DETAIL_DATA_A;
+
 typedef void* HDEVINFO;
 
 #ifdef __cplusplus
