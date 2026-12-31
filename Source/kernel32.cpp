@@ -2934,7 +2934,7 @@ void RaiseException(unsigned int dwExceptionCode, unsigned int dwExceptionFlags,
     }
     reportUnhandledException(&context, (uintptr_t)record.ExceptionAddress,
                              record.ExceptionCode);
-    _exit(1);
+    win32toposix_error("unhandled Win32 exception", true);
 }
 
 static void w2xSignalHandler(int sig, siginfo_t* si, void* ctx) {
@@ -2995,7 +2995,7 @@ static void w2xSignalHandler(int sig, siginfo_t* si, void* ctx) {
         return;
     }
     reportUnhandledException(&context, context.Rip, code);
-    _exit(128 + sig);
+    win32toposix_error("unhandled Win32 exception", true);
 }
 
 void w2xInstallWin32Signals(uintptr_t imageBase) {

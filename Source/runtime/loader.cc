@@ -755,8 +755,10 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
             continue;
         }
 
-        std::fprintf(stdout, "%s loader: module '%s' -> '%s'\n",
-                     kPrefix, mod.dllName.c_str(), ml.path.c_str());
+        {
+            std::string msg = std::string("loader: module '") + mod.dllName + "' -> '" + ml.path + "'";
+            win32toposix_info(msg.c_str());
+        }
         ++r.modulesLoaded;
 
         if (verbose) {
@@ -810,11 +812,11 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                     std::fprintf(stdout, "%s   + entry point '%s' resolved\n", kPrefix, fn.name.c_str());
                 }
             } else if (fn.optional) {
-                std::fprintf(stdout, "%s [WARN] optional entry point '%s' not found in '%s'\n",
-                             kPrefix, fn.name.c_str(), mod.dllName.c_str());
+                std::string msg = std::string("optional entry point '") + fn.name + "' not found in '" + mod.dllName + "'";
+                win32toposix_warning(msg.c_str());
             } else {
-                std::fprintf(stdout, "%s [ERROR] entry point '%s' not found in '%s'\n",
-                             kPrefix, fn.name.c_str(), mod.dllName.c_str());
+                std::string msg = std::string("entry point '") + fn.name + "' not found in '" + mod.dllName + "'";
+                win32toposix_warning(msg.c_str());
                 ++r.functionsMissing;
                 r.hadError = true;
             }
