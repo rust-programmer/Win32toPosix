@@ -637,6 +637,14 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
 
+    // Data symbols (static members / global objects such as std::cout) must be
+    // returned unwrapped: the running image reads them as data, not calls.
+    bool isDataSymbol = (funcName.find("@@") != std::string::npos &&
+                         !funcName.empty() && funcName.back() == 'A');
+    if (isDataSymbol) {
+        return sym;
+    }
+
     // Wrap the resolved SysV function into a Win64-callable pointer.
     void* win64 = w2x::peDllWrapSysvForWindows(sym);
     return win64 ? win64 : sym;
