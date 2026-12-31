@@ -269,7 +269,12 @@ void* WINAPI wglGetCurrentDC() {
 }
 
 int WINAPI wglShareLists(void* hrc1, void* hrc2) {
-    (void)hrc1; (void)hrc2;
+    if (!hrc1 || !hrc2) return 0;
+    auto* a = (WglCtx*)hrc1;
+    auto* b = (WglCtx*)hrc2;
+    if (!a || !b) return 0;
+    // Share the root context so display lists/objects are shared.
+    b->root = a->root;
     return 1;
 }
 
@@ -487,7 +492,47 @@ int WINAPI GetPixelFormat(void* hdc) {
     if (!dc) return 0;
     return dc->pixelFormat;
 }
-int WINAPI DescribePixelFormat(void* hdc, int i, unsigned int n, void* ppfd) { (void)hdc; (void)i; (void)n; (void)ppfd; return 1; }
+int WINAPI DescribePixelFormat(void* hdc, int i, unsigned int n, void* ppfd) {
+    (void)hdc; (void)i;
+    if (ppfd && n >= 40) {
+        struct W2xPixelFormatDescriptor {
+            unsigned short nSize;
+            unsigned short nVersion;
+            unsigned int dwFlags;
+            unsigned char iPixelType;
+            unsigned char cColorBits;
+            unsigned char cRedBits, cRedShift;
+            unsigned char cGreenBits, cGreenShift;
+            unsigned char cBlueBits, cBlueShift;
+            unsigned char cAlphaBits, cAlphaShift;
+            unsigned char cAccumBits, cAccumRedBits, cAccumGreenBits, cAccumBlueBits, cAccumAlphaBits;
+            unsigned char cDepthBits;
+            unsigned char cStencilBits;
+            unsigned char cAuxBuffers;
+            unsigned char iLayerType;
+            unsigned char bReserved;
+            unsigned int dwLayerMask;
+            unsigned int dwVisibleMask;
+            unsigned int dwDamageMask;
+        };
+        if (n < sizeof(W2xPixelFormatDescriptor)) return 1;
+        auto* p = (W2xPixelFormatDescriptor*)ppfd;
+        memset(p, 0, sizeof(*p));
+        p->nSize = sizeof(W2xPixelFormatDescriptor);
+        p->nVersion = 1;
+        p->dwFlags = 0x00000004 | 0x00000020 | 0x00000001;
+        p->iPixelType = 0;
+        p->cColorBits = 32;
+        p->cRedBits = 8; p->cRedShift = 16;
+        p->cGreenBits = 8; p->cGreenShift = 8;
+        p->cBlueBits = 8; p->cBlueShift = 0;
+        p->cAlphaBits = 8; p->cAlphaShift = 24;
+        p->cDepthBits = 24;
+        p->cStencilBits = 8;
+        p->iLayerType = 0;
+    }
+    return 1;
+}
 int WINAPI SwapBuffers(void* hdc) { return w2xWglSwapBuffers(hdc); }
 
 } // extern "C"

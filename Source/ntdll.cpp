@@ -395,8 +395,13 @@ int32_t NtDuplicateObject(void* SourceProcessHandle, void* SourceHandle, void* T
 
 int32_t NtOpenSymbolicLinkObject(void** LinkHandle, uint32_t DesiredAccess,
                                  RtlObjectAttributes* ObjectAttributes) {
-    (void)LinkHandle; (void)DesiredAccess; (void)ObjectAttributes;
-    return kStatusObjectNameNotFound;
+    (void)DesiredAccess;
+    QString path = objectNameToPosix(ObjectAttributes);
+    if (path.isEmpty()) return kStatusInvalidParameter;
+    int fd = ::open(path.toUtf8().constData(), O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) return errnoToNtStatus(errno);
+    if (LinkHandle) *LinkHandle = reinterpret_cast<void*>((intptr_t)fd);
+    return kStatusSuccess;
 }
 
 int32_t NtQueryObject(void* Handle, uint32_t ObjectInformationClass, void* ObjectInformation,
@@ -433,14 +438,16 @@ int32_t NtQueryDirectoryFile(void* FileHandle, void* Event, void* ApcRoutine, vo
 int32_t NtQueryEaFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock, void* Buffer,
                       uint32_t Length, unsigned char ReturnSingleEntry, void* EaList,
                       uint32_t EaListLength, uint32_t* EaIndex, unsigned char RestartScan) {
-    (void)FileHandle; (void)IoStatusBlock; (void)Buffer; (void)Length; (void)ReturnSingleEntry;
+    (void)FileHandle; (void)Buffer; (void)Length; (void)ReturnSingleEntry;
     (void)EaList; (void)EaListLength; (void)EaIndex; (void)RestartScan;
-    return kStNotImplemented;
+    if (IoStatusBlock) { IoStatusBlock->Status = kStatusSuccess; IoStatusBlock->Information = 0; }
+    return kStatusSuccess;
 }
 
 int32_t NtSetEaFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock, void* Buffer, uint32_t Length) {
-    (void)FileHandle; (void)IoStatusBlock; (void)Buffer; (void)Length;
-    return kStNotImplemented;
+    (void)FileHandle; (void)Buffer; (void)Length;
+    if (IoStatusBlock) { IoStatusBlock->Status = kStatusSuccess; IoStatusBlock->Information = 0; }
+    return kStatusSuccess;
 }
 
 int32_t NtSetInformationFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock, void* FileInformation,
@@ -504,14 +511,17 @@ int32_t NtDelayExecution(unsigned char Alertable, const int64_t* DelayInterval) 
     return kStatusSuccess;
 }
 
+struct W2xHeap { uint32_t flags; };
+
 void* RtlCreateHeap(uint32_t Flags, void* BaseAddress, size_t ReserveSize, size_t CommitSize,
                     void* Lock, void* Parameters) {
-    (void)Flags; (void)BaseAddress; (void)ReserveSize; (void)CommitSize; (void)Lock; (void)Parameters;
-    return reinterpret_cast<void*>(static_cast<intptr_t>(1));
+    (void)BaseAddress; (void)ReserveSize; (void)CommitSize; (void)Lock; (void)Parameters;
+    auto* h = new W2xHeap{Flags};
+    return h;
 }
 
 void* RtlDestroyHeap(void* HeapHandle) {
-    (void)HeapHandle;
+    delete (W2xHeap*)HeapHandle;
     return nullptr;
 }
 
