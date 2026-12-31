@@ -1204,13 +1204,21 @@ int main(int argc, char** argv) {
         VerifyResult vr = verifyModules(info.modules, searchDirs, opts.verbose);
         if (vr.hadError) exitCode = 1;
 
-        std::fprintf(stdout,
-                     "%s loader: %zu module(s) loaded, %zu entry point(s) resolved, %zu missing, %zu ordinal\n",
-                     kPrefix, vr.modulesLoaded, vr.functionsResolved,
-                     vr.functionsMissing, vr.ordinalsUnsupported);
+        {
+            char buf[256];
+            std::snprintf(buf, sizeof(buf),
+                          "loader: %zu module(s) loaded, %zu entry point(s) resolved, %zu missing, %zu ordinal",
+                          vr.modulesLoaded, vr.functionsResolved, vr.functionsMissing,
+                          vr.ordinalsUnsupported);
+            win32toposix_info(buf);
+        }
 
-        std::fprintf(stdout, "%s loader: image '%s' %s\n", kPrefix, opts.program.c_str(),
-                     vr.hadError ? "FAILED to load (see errors above)" : "resolved successfully");
+        {
+            std::string msg = std::string("loader: image '") + opts.program + "' " +
+                              (vr.hadError ? "FAILED to load (see errors above)" : "resolved successfully");
+            if (vr.hadError) win32toposix_warning(msg.c_str());
+            else win32toposix_info(msg.c_str());
+        }
 
         // Actually execute the Windows image: this is what the compatibility
         // layer is for. --no-run keeps the historical verify-only behaviour.
