@@ -1,0 +1,43 @@
+# Build output
+/Build/
+/build/
+out/
+lib/
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+
+# Windows-style test artifacts produced by the examples/tests
+*.exe
+*.dll
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+build.ninja
+.ninja_deps
+.ninja_log
+Makefile
+CTestTestfile.cmake
+*.cmake.tmp
+
+# Editors / OS noise
+.vs/
+.vscode/
+.idea/
+*.user
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# AI coding agent state
+.freebuff/
+.cursor/
+.claude/
+.aider*
+.continue/

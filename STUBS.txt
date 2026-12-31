@@ -1,0 +1,85 @@
+Win32toPosix stub functions in Source/*.cpp
+========================================
+
+This list covers functions whose current implementation is a placeholder:
+no-op, fixed return value, or a minimal "not supported" reply. It contains
+no complete implementation. The list is grouped by the .cpp file that owns
+the function and split into two groups:
+
+  1., CAN, BE, PORTED, TO, LINUX, -, it, can, be, implemented, with, POSIX, Qt, or, a
+  standard, Linux, library., Some, entries, are, large, jobs, (for, example, COM
+  or, a, device, API), but, no, Windows-only, kernel, part, is, required.
+  2., CANNOT, BE, PORTED, TO, LINUX, -, it, depends, on, a, Windows-only, kernel
+  driver, compositor, or, file, system, part., It, can, only, be, replaced, by
+  a, translation, layer, or, a, documented, fallback.
+
+===========================================================================
+1. CAN BE PORTED TO LINUX
+===========================================================================
+
+msvcp140.cpp
+
+ntdll.cpp
+  RtlAddGrowableFunctionTable, RtlDeleteGrowableFunctionTable, NtAdjustPrivilegesToken
+  NtOpenSymbolicLinkObject, NtQuerySecurityObject, NtSetSecurityObject, NtQueryEaFile, NtSetEaFile
+  NtSetInformationFile, RtlCreateHeap, RtlDestroyHeap, RtlLookupFunctionEntry, RtlVirtualUnwind
+  RtlUnwind
+
+ole32.cpp
+
+opengl32.cpp
+  wglShareLists, wglGetExtensionsStringARB
+  wglReleasePbufferDCARB, wglSetPbufferAttribARB, ChoosePixelFormat, SetPixelFormat
+  GetPixelFormat, DescribePixelFormat
+
+setupapi.cpp
+  SetupDiGetDeviceInstanceIdA, SetupDiDestroyDeviceInfoList, CM_Get_Parent, CM_Get_Device_IDA
+  CM_Get_DevNode_Status, CM_Get_DevNode_Registry_PropertyA, CM_Get_Sibling, CM_Get_Child
+  CM_Locate_DevNodeA, CM_Get_Device_ID_ListA, CM_Get_Device_ID_List_SizeA
+  SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsA, SetupDiGetDeviceInterfaceDetailA
+  SetupDiEnumDeviceInfo, SetupDiGetDeviceRegistryPropertyA
+
+
+===========================================================================
+2. CANNOT BE PORTED TO LINUX
+===========================================================================
+
+d3d11.cpp
+  ret_ok, ret_one, dev_AddRef, dev_Release, dev_CheckFormatSupport, dev_GetRemovedReason
+  dev_GetFeatureLevel, factory_MakeWindowAssociation, swapchain_Present, swapchain_ResizeBuffers
+  ctx_noop, ctx_GetPrivateData, ctx_SetPrivateData, ctx_SetPrivateDataInterface
+  w2x_init_d3d11_vtbls
+
+dcomp.cpp
+  DCompositionCreateDevice
+
+dwmapi.cpp
+  DwmIsCompositionEnabled, DwmFlush, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute
+  DwmGetWindowAttribute, DwmGetCompositionTimingInfo, DwmGetColorizationColor
+
+dxgi.cpp
+  thunk_Factory_1, thunk_Factory_2, thunk_Factory_3, thunk_Factory_4, thunk_Factory_8
+  thunk_Factory_13, thunk_Factory_14, thunk_Factory_18, thunk_Factory_19, thunk_Factory_20
+  thunk_Factory_21, thunk_Factory_22, thunk_Factory_23, thunk_Adapter_1, thunk_Adapter_2
+  thunk_Adapter_3, thunk_Adapter_4, thunk_SwapChain_1, thunk_SwapChain_2, thunk_SwapChain_3
+  thunk_SwapChain_4, thunk_SwapChain_8, thunk_SwapChain_10, thunk_SwapChain_13, thunk_SwapChain_14
+  thunk_SwapChain_22, thunk_SwapChain_23, thunk_SwapChain_25, thunk_SwapChain_27, dxgi_ok
+  CreateDXGIFactory, CreateDXGIFactory1, CreateDXGIFactory2
+
+setupapi.cpp
+  SetupDiChangeState, SetupDiSetClassInstallParamsW
+
+shell32.cpp
+  SHAppBarMessage
+
+user32.cpp
+  SetWindowCompositionAttribute
+
+
+===========================================================================
+Notes
+===========================================================================
+- A "can be ported" item can still be a large task.
+- Some files (bcrypt.cpp, comdlg32.cpp, oleaut32.cpp, psapi.cpp
+  version.cpp, windowscodecs.cpp), have, no, stub, API, functions, found.
+- Internal helper functions are not listed as stubs.

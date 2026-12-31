@@ -1,0 +1,26 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            qt6-base-dev libfreetype-dev libgl-dev libx11-dev
+      - name: Configure
+        run: cmake -S . -B Build
+      - name: Build
+        run: cmake --build Build -j$(nproc)
+      - name: Test
+        run: bash tests/run_tests.sh "$(pwd)/Build"

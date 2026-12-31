@@ -1,0 +1,5 @@
+# Manifest checks that must FAIL:
+#  - a DLL we do not ship anywhere
+#  - an entry point that no Win32toPosix library exports
+missing_shlwapi.dll!PathThing
+kernel32.dll!CompletelyBogusFunctionName
