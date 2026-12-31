@@ -791,8 +791,13 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                     continue;
                 }
 
-                std::fprintf(stdout, "%s [ERROR] entry point #%llu from '%s' is an ordinal import (unsupported)\n",
-                             kPrefix, static_cast<unsigned long long>(fn.ordinal), mod.dllName.c_str());
+                {
+                    char buf[256];
+                    std::snprintf(buf, sizeof(buf),
+                                  "entry point #%llu from '%s' is an ordinal import (unsupported)",
+                                  static_cast<unsigned long long>(fn.ordinal), mod.dllName.c_str());
+                    win32toposix_warning(buf);
+                }
                 ++r.ordinalsUnsupported;
                 r.hadError = true;
                 continue;
@@ -1168,7 +1173,10 @@ int main(int argc, char** argv) {
             return 2;
         }
 
-        std::fprintf(stdout, "%s loader: reading import table of '%s'\n", kPrefix, opts.program.c_str());
+        {
+            std::string msg = std::string("loader: reading import table of '") + opts.program + "'";
+            win32toposix_info(msg.c_str());
+        }
 
         w2x::PeImportInfo info = w2x::parsePeImports(data);
         if (!info.isPe) {
@@ -1176,10 +1184,15 @@ int main(int argc, char** argv) {
             return 2;
         }
 
-        std::fprintf(stdout, "%s loader: image '%s' (%s%s, %s), entry point 0x%llx\n",
-                     kPrefix, opts.program.c_str(), info.machine.c_str(),
-                     info.isPe32Plus ? " PE32+" : " PE32", info.subsystem.c_str(),
-                     static_cast<unsigned long long>(info.entryPointRva));
+        {
+            char buf[512];
+            std::snprintf(buf, sizeof(buf),
+                          "loader: image '%s' (%s%s, %s), entry point 0x%llx",
+                          opts.program.c_str(), info.machine.c_str(),
+                          info.isPe32Plus ? " PE32+" : " PE32", info.subsystem.c_str(),
+                          static_cast<unsigned long long>(info.entryPointRva));
+            win32toposix_info(buf);
+        }
 
         if (opts.listDlls) {
             for (const auto& mod : info.modules) {
