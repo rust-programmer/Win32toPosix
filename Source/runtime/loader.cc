@@ -193,12 +193,12 @@ bool parseArgs(int argc, char** argv, Options& opts) {
             opts.help = true;
             return true;
         } else if (a == "-L" || a == "--lib-dir") {
-            if (i + 1 >= argc) { std::fprintf(stderr, "%s [ERROR] %s needs an argument\n", kPrefix, a.c_str()); return false; }
+            if (i + 1 >= argc) { std::string msg = std::string("[ERROR] ") + a + " needs an argument"; win32toposix_warning(msg.c_str()); return false; }
             opts.libDirs.push_back(argv[++i]);
         } else if (a.rfind("--lib-dir=", 0) == 0) {
             opts.libDirs.push_back(a.substr(10));
         } else if (a == "-m" || a == "--manifest") {
-            if (i + 1 >= argc) { std::fprintf(stderr, "%s [ERROR] %s needs an argument\n", kPrefix, a.c_str()); return false; }
+            if (i + 1 >= argc) { std::string msg = std::string("[ERROR] ") + a + " needs an argument"; win32toposix_warning(msg.c_str()); return false; }
             opts.manifests.push_back(argv[++i]);
         } else if (a.rfind("--manifest=", 0) == 0) {
             opts.manifests.push_back(a.substr(11));
@@ -209,7 +209,7 @@ bool parseArgs(int argc, char** argv, Options& opts) {
         } else if (a == "--no-run") {
             opts.noRun = true;
         } else if (a.size() && a[0] == '-') {
-            std::fprintf(stderr, "%s [ERROR] unknown option '%s'\n", kPrefix, a.c_str());
+            { std::string msg = std::string("[ERROR] unknown option '") + a + "'"; win32toposix_warning(msg.c_str()); }
             return false;
         } else {
             opts.program = a;
@@ -218,7 +218,7 @@ bool parseArgs(int argc, char** argv, Options& opts) {
         }
     }
     if (opts.program.empty() && opts.manifests.empty()) {
-        std::fprintf(stderr, "%s [ERROR] no program or manifest given\n", kPrefix);
+        { std::string msg = std::string("[ERROR] no program or manifest given"); win32toposix_warning(msg.c_str()); }
         return false;
     }
     return true;
@@ -558,11 +558,14 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
                     if (std::find(g_deferredNativeDlls.begin(), g_deferredNativeDlls.end(), dep) ==
                         g_deferredNativeDlls.end())
                         g_deferredNativeDlls.push_back(dep);
-                    std::fprintf(stdout,
-                                 "%s loader: module '%s' -> native Windows DLL '%s' "
-                                 "(%zu exports) base=%p [on demand]\n",
-                                 kPrefix, dllName.c_str(), depPath.c_str(),
-                                 w2x::peDllExportCount(dep), w2x::peDllBase(dep));
+                    {
+                        char buf[512];
+                        std::snprintf(buf, sizeof(buf),
+                                      "loader: module '%s' -> native Windows DLL '%s' (%zu exports) base=%p [on demand]",
+                                      dllName.c_str(), depPath.c_str(),
+                                      w2x::peDllExportCount(dep), w2x::peDllBase(dep));
+                        win32toposix_info(buf);
+                    }
                     if (void* p = w2x::peDllGetProcAddress(dep, funcName.c_str()))
                         return p;
                 }
@@ -703,11 +706,14 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                         std::find(g_deferredNativeDlls.begin(), g_deferredNativeDlls.end(), native) ==
                             g_deferredNativeDlls.end())
                         g_deferredNativeDlls.push_back(native);
-                    std::fprintf(stdout,
-                                 "%s loader: module '%s' -> native Windows DLL '%s' "
-                                 "(%zu exports) base=%p\n",
-                                 kPrefix, mod.dllName.c_str(), dllPath.c_str(),
-                                 w2x::peDllExportCount(native), w2x::peDllBase(native));
+                    {
+                        char buf[512];
+                        std::snprintf(buf, sizeof(buf),
+                                      "loader: module '%s' -> native Windows DLL '%s' (%zu exports) base=%p",
+                                      mod.dllName.c_str(), dllPath.c_str(),
+                                      w2x::peDllExportCount(native), w2x::peDllBase(native));
+                        win32toposix_info(buf);
+                    }
                     ++r.modulesLoaded;
 
                     for (const auto& fn : mod.functions) {
@@ -717,14 +723,16 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                         if (raw) {
                             ++r.functionsResolved;
                             if (verbose) {
-                                std::fprintf(stdout,
-                                             "%s   + native entry point '%s' resolved\n",
-                                             kPrefix, fn.name.c_str());
+                                {
+                                    std::string msg = std::string("   + native entry point '") + fn.name + "' resolved";
+                                    win32toposix_info(msg.c_str());
+                                }
                             }
                         } else {
-                            std::fprintf(stdout,
-                                         "%s [ERROR] entry point '%s' not exported by native DLL '%s'\n",
-                                         kPrefix, fn.name.c_str(), mod.dllName.c_str());
+                            {
+                                std::string msg = std::string("[ERROR] entry point '") + fn.name + "' not exported by native DLL '" + mod.dllName + "'";
+                                win32toposix_warning(msg.c_str());
+                            }
                             ++r.functionsMissing;
                             r.hadError = true;
                         }
@@ -733,23 +741,23 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                 }
             }
 
-            std::fprintf(stdout,
-                         "%s [ERROR] '%s' is a native Windows DLL bundled with the app and could not be loaded.\n"
-                         "           (%s)\n"
-                         "           32-bit (PE32) images are not supported on this x86-64 Linux host;\n"
-                         "           provide a 64-bit build or a Linux port as 'lib%s.so' next to the executable.\n",
-                         kPrefix, mod.dllName.c_str(),
-                         nativeLoadErr.empty() ? "unsupported PE image" : nativeLoadErr.c_str(),
-                         toLower(dllBaseName(mod.dllName)).c_str());
+            {
+                std::string msg = std::string("[ERROR] '") + mod.dllName + "' is a native Windows DLL bundled with the app and could not be loaded. (" +
+                                  (nativeLoadErr.empty() ? std::string("unsupported PE image") : nativeLoadErr) + ")";
+                win32toposix_warning(msg.c_str());
+            }
             r.hadError = true;
             continue;
         }
 
         if (!ml.handle) {
-            std::fprintf(stdout, "%s [ERROR] required DLL '%s' could not be loaded\n",
-                         kPrefix, mod.dllName.c_str());
-            for (const auto& t : ml.attempts) {
-                std::fprintf(stdout, "           tried: %s\n", t.c_str());
+            {
+                std::string msg = std::string("[ERROR] required DLL '") + mod.dllName + "' could not be loaded";
+                win32toposix_warning(msg.c_str());
+                for (const auto& t : ml.attempts) {
+                    std::string tmsg = std::string("           tried: ") + t;
+                    win32toposix_warning(tmsg.c_str());
+                }
             }
             r.hadError = true;
             continue;
@@ -763,12 +771,15 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
 
         if (verbose) {
             if (ml.dedicated) {
-                std::fprintf(stdout, "%s   using dedicated module for '%s'\n",
-                             kPrefix, mod.dllName.c_str());
+                {
+                    std::string msg = std::string("   using dedicated module for '") + mod.dllName + "'";
+                    win32toposix_info(msg.c_str());
+                }
             } else {
-                std::fprintf(stdout,
-                             "%s   '%s' has no dedicated module; symbols come from the aggregate library\n",
-                             kPrefix, mod.dllName.c_str());
+                {
+                    std::string msg = std::string("   '") + mod.dllName + "' has no dedicated module; symbols come from the aggregate library";
+                    win32toposix_info(msg.c_str());
+                }
             }
         }
 
@@ -782,11 +793,14 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                 if (sym) {
                     ++r.functionsResolved;
                     if (verbose) {
-                        std::fprintf(stdout,
-                                     "%s   + ordinal #%llu resolved as '%s'\n",
-                                     kPrefix,
-                                     static_cast<unsigned long long>(fn.ordinal),
-                                     mapped);
+                        {
+                            char buf[256];
+                            std::snprintf(buf, sizeof(buf),
+                                          "   + ordinal #%llu resolved as '%s'",
+                                          static_cast<unsigned long long>(fn.ordinal),
+                                          mapped);
+                            win32toposix_info(buf);
+                        }
                     }
                     continue;
                 }
@@ -814,7 +828,8 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
             if (sym) {
                 ++r.functionsResolved;
                 if (verbose) {
-                    std::fprintf(stdout, "%s   + entry point '%s' resolved\n", kPrefix, fn.name.c_str());
+                    std::string msg = std::string("   + entry point '") + fn.name + "' resolved";
+                    win32toposix_info(msg.c_str());
                 }
             } else if (fn.optional) {
                 std::string msg = std::string("optional entry point '") + fn.name + "' not found in '" + mod.dllName + "'";
@@ -878,7 +893,7 @@ static void patchFlutterDisplayAttributes() {
     // ANGLE OpenGL patch abandoned: leave flutter_windows.dll's display-attribute
     // tables untouched (D3D11 platform 0x3208). EGL init then fails, Flutter
     // selects the software renderer, which presents via SetDIBitsToDevice.
-    std::fprintf(stderr, "%s loader: ANGLE OpenGL patch disabled (software renderer path)\n", kPrefix);
+    win32toposix_info("loader: ANGLE OpenGL patch disabled (software renderer path)");
     return;
 }
 
@@ -887,10 +902,14 @@ static void* g_originalFlutterDesktopEngineRun = nullptr;
 
 extern "C" int hook_FlutterDesktopEngineRun(void* engine, const char* entrypoint) {
     if (!g_originalFlutterDesktopEngineRun) return 0;
-    fprintf(stderr, "%s loader: FlutterDesktopEngineRun enter\n", kPrefix);
+    win32toposix_debug("loader: FlutterDesktopEngineRun enter");
     typedef int (*Fn)(void*, const char*);
     int r = ((Fn)g_originalFlutterDesktopEngineRun)(engine, entrypoint);
-    fprintf(stderr, "%s loader: FlutterDesktopEngineRun leave r=%d\n", kPrefix, r);
+    {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "loader: FlutterDesktopEngineRun leave r=%d", r);
+        win32toposix_debug(buf);
+    }
     return r;
 }
 
@@ -989,9 +1008,7 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
                 const std::string& program,
                 const std::vector<std::string>& appArgs) {
     if (info.entryPointRva == 0) {
-        std::fprintf(stdout, "%s [ERROR] image has no entry point; nothing to execute\n",
-                     kPrefix);
-        _exit(1);
+        win32toposix_error("image has no entry point; nothing to execute", false);
     }
 
     std::string cmd = buildCmdLine(program, appArgs);
@@ -1016,9 +1033,8 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
     w2x::PeDll* img = w2x::peDllLoad(data.data(), data.size(), program.c_str(),
                                      peExecImportResolver, nullptr, err);
     if (!img) {
-        std::fprintf(stdout, "%s [ERROR] cannot map image for execution: %s\n",
-                     kPrefix, err.c_str());
-        _exit(1);
+        std::string msg = std::string("cannot map image for execution: ") + err;
+        win32toposix_error(msg.c_str(), false);
     }
 
     // From here on a fault in the Windows image should produce a real report
@@ -1075,17 +1091,14 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
 
     void* entry = w2x::peDllEntryPoint(img);
     if (!entry) {
-        std::fprintf(stdout, "%s [ERROR] entry point not present in mapped image\n",
-                     kPrefix);
-        _exit(1);
+        win32toposix_error("entry point not present in mapped image", false);
     }
 
     typedef unsigned int (*PeEntryFn)(void);
     PeEntryFn entryFn = (PeEntryFn)w2x::peDllWrapWin64Function(entry, err);
     if (!entryFn) {
-        std::fprintf(stdout, "%s [ERROR] cannot build entry trampoline: %s\n",
-                     kPrefix, err.c_str());
-        _exit(1);
+        std::string msg = std::string("cannot build entry trampoline: ") + err;
+        win32toposix_error(msg.c_str(), false);
     }
 
     unsigned int rc = entryFn();
@@ -1104,7 +1117,10 @@ void runPeImage(const std::vector<uint8_t>& data, const w2x::PeImportInfo& info,
 bool parseManifest(const std::string& path, std::vector<w2x::ImportedModule>& out) {
     std::ifstream in(path);
     if (!in) {
-        std::fprintf(stderr, "%s [ERROR] cannot open manifest '%s'\n", kPrefix, path.c_str());
+        {
+            std::string msg = std::string("[ERROR] cannot open manifest '") + path + "'";
+            win32toposix_warning(msg.c_str());
+        }
         return false;
     }
 
@@ -1159,30 +1175,39 @@ int main(int argc, char** argv) {
     if (!opts.program.empty()) {
         std::vector<uint8_t> data;
         if (!readFile(opts.program, data)) {
-            std::fprintf(stderr, "%s [ERROR] cannot read program '%s'\n", kPrefix, opts.program.c_str());
+            {
+                std::string msg = std::string("[ERROR] cannot read program '") + opts.program + "'";
+                win32toposix_warning(msg.c_str());
+            }
             return 2;
         }
 
         if (isElf(data)) {
-            std::fprintf(stdout, "%s loader: '%s' is a native ELF executable, launching it\n",
-                         kPrefix, opts.program.c_str());
-            std::fprintf(stdout, "%s loader: uses the Win32toPosix shared libraries at runtime\n", kPrefix);
+            {
+                std::string msg = std::string("loader: '") + opts.program + "' is a native ELF executable, launching it";
+                win32toposix_info(msg.c_str());
+            }
+            win32toposix_info("loader: uses the Win32toPosix shared libraries at runtime");
             if (!opts.noRun) {
                 std::vector<char*> execArgv;
                 execArgv.push_back(const_cast<char*>(opts.program.c_str()));
                 for (const auto& a : opts.appArgs) execArgv.push_back(const_cast<char*>(a.c_str()));
                 execArgv.push_back(nullptr);
                 execvp(execArgv[0], execArgv.data());
-                std::fprintf(stderr, "%s [ERROR] failed to launch '%s': %s\n",
-                             kPrefix, opts.program.c_str(), std::strerror(errno));
+                {
+                    std::string msg = std::string("[ERROR] failed to launch '") + opts.program + "': " + std::strerror(errno);
+                    win32toposix_warning(msg.c_str());
+                }
                 return 2;
             }
             return 0;
         }
 
         if (!isPe(data)) {
-            std::fprintf(stderr, "%s [ERROR] '%s' is neither a PE image nor an ELF executable\n",
-                         kPrefix, opts.program.c_str());
+            {
+                std::string msg = std::string("[ERROR] '") + opts.program + "' is neither a PE image nor an ELF executable";
+                win32toposix_warning(msg.c_str());
+            }
             return 2;
         }
 
@@ -1193,7 +1218,10 @@ int main(int argc, char** argv) {
 
         w2x::PeImportInfo info = w2x::parsePeImports(data);
         if (!info.isPe) {
-            std::fprintf(stderr, "%s [ERROR] '%s': %s\n", kPrefix, opts.program.c_str(), info.error.c_str());
+            {
+                std::string msg = std::string("[ERROR] '") + opts.program + "': " + info.error;
+                win32toposix_warning(msg.c_str());
+            }
             return 2;
         }
 
@@ -1209,21 +1237,30 @@ int main(int argc, char** argv) {
 
         if (opts.listDlls) {
             for (const auto& mod : info.modules) {
-                std::fprintf(stdout, "%s   imports: %s (%zu entry points)\n",
-                             kPrefix, mod.dllName.c_str(), mod.functions.size());
+                {
+                    char buf[256];
+                    std::snprintf(buf, sizeof(buf), "   imports: %s (%zu entry points)",
+                                  mod.dllName.c_str(), mod.functions.size());
+                    win32toposix_info(buf);
+                }
             }
         }
 
         if (info.isExecutable && !info.hasExecutableEntrySection) {
-            std::fprintf(stdout, "%s [ERROR] application image has no valid entry point (RVA 0x%llx)\n",
-                         kPrefix, static_cast<unsigned long long>(info.entryPointRva));
+            {
+                char buf[256];
+                std::snprintf(buf, sizeof(buf), "[ERROR] application image has no valid entry point (RVA 0x%llx)",
+                              static_cast<unsigned long long>(info.entryPointRva));
+                win32toposix_warning(buf);
+            }
             exitCode = 1;
         }
 
         if (!info.isPe32Plus) {
-            std::fprintf(stdout,
-                         "%s [WARN] '%s' is a 32-bit (PE32) image; 32-bit executables cannot run on this x86-64 Linux host\n",
-                         kPrefix, opts.program.c_str());
+            {
+                std::string msg = std::string("[WARN] '") + opts.program + "' is a 32-bit (PE32) image; 32-bit executables cannot run on this x86-64 Linux host";
+                win32toposix_warning(msg.c_str());
+            }
         }
 
 
@@ -1293,9 +1330,7 @@ int main(int argc, char** argv) {
         } else if (!opts.noRun && info.isExecutable && vr.hadError) {
             win32toposix_error("image failed to load; refusing to launch", false);
         } else if (!opts.noRun && info.isExecutable && !info.isPe32Plus) {
-            std::fprintf(stdout,
-                         "%s [ERROR] cannot execute: 32-bit (PE32) images are not supported on this x86-64 Linux host\n",
-                         kPrefix);
+            win32toposix_warning("[ERROR] cannot execute: 32-bit (PE32) images are not supported on this x86-64 Linux host");
             exitCode = 1;
         }
     }
@@ -1307,19 +1342,26 @@ int main(int argc, char** argv) {
             continue;
         }
 
-        std::fprintf(stdout, "%s loader: checking manifest '%s' (%zu requirement(s))\n",
-                     kPrefix, manifest.c_str(), mods.size());
+        {
+            char buf[512];
+            std::snprintf(buf, sizeof(buf), "loader: checking manifest '%s' (%zu requirement(s))", manifest.c_str(), mods.size());
+            win32toposix_info(buf);
+        }
 
         VerifyResult vr = verifyModules(mods, searchDirs, opts.verbose);
         if (vr.hadError) exitCode = 1;
 
-        std::fprintf(stdout,
-                     "%s loader: manifest checks: %zu loaded, %zu resolved, %zu missing, %zu ordinal\n",
-                     kPrefix, vr.modulesLoaded, vr.functionsResolved,
-                     vr.functionsMissing, vr.ordinalsUnsupported);
+        {
+            char buf[256];
+            std::snprintf(buf, sizeof(buf), "loader: manifest checks: %zu loaded, %zu resolved, %zu missing, %zu ordinal",
+                          vr.modulesLoaded, vr.functionsResolved, vr.functionsMissing, vr.ordinalsUnsupported);
+            win32toposix_info(buf);
+        }
 
-        std::fprintf(stdout, "%s loader: manifest '%s' %s\n", kPrefix, manifest.c_str(),
-                     vr.hadError ? "FAILED" : "OK");
+        {
+            std::string msg = std::string("loader: manifest '") + manifest + "' " + (vr.hadError ? "FAILED" : "OK");
+            if (vr.hadError) win32toposix_warning(msg.c_str()); else win32toposix_info(msg.c_str());
+        }
     }
 
     return exitCode;
