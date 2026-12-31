@@ -446,7 +446,6 @@ void w2x_mscp_imbue_c(void* self, const void* locale) {
 }
 
 // ---------------------------------------------------------------------------
-// Wide iostream + remaining MSVCP140 runtime exports.
 // Streams/ios share a self-consistent layout built on MsBuf.
 // ---------------------------------------------------------------------------
 
@@ -463,6 +462,273 @@ struct MsStream {
 enum { kIosGood = 0, kIosEof = 1, kIosFail = 2, kIosBad = 4 };
 
 static MsStream* asStream(void* self) { return static_cast<MsStream*>(self); }
+
+// ---------------------------------------------------------------------------
+// basic_streambuf<char> accessors (narrow iostream surface)
+// ---------------------------------------------------------------------------
+
+long long w2x_ims_showmanyc_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (!b || !b->gptr || !b->egptr) return 0;
+    return (long long)b->gend() - (long long)b->gnext();
+}
+void* w2x_ims_pninc_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->pptr) b->pptr = b->pnext() + 1;
+    return b->pptr;
+}
+void w2x_ims_setp3_c(void* self, void* base, void* next, void* end) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    b->pbase = base; b->pptr = next; b->epptr = end;
+}
+void w2x_ims_setp2_c(void* self, void* base, void* end) {
+    w2x_ims_setp3_c(self, base, base, end);
+}
+void* w2x_ims_epptr_c(void* self) {
+    return static_cast<MsBuf*>(self)->epptr;
+}
+void w2x_ims_setg_c(void* self, void* eback, void* gptr, void* egptr) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    b->eback = eback; b->gptr = gptr; b->egptr = egptr;
+}
+void w2x_ims_gbump_c(void* self, int n) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->gptr) b->gptr = b->gnext() + n;
+}
+void* w2x_ims_egptr_c(void* self) {
+    return static_cast<MsBuf*>(self)->egptr;
+}
+void* w2x_ims_pptr_c(void* self) {
+    return static_cast<MsBuf*>(self)->pptr;
+}
+void* w2x_ims_pbase_c(void* self) {
+    return static_cast<MsBuf*>(self)->pbase;
+}
+void* w2x_ims_eback_c(void* self) {
+    return static_cast<MsBuf*>(self)->eback;
+}
+void* w2x_ims_gptr_c(void* self) {
+    return static_cast<MsBuf*>(self)->gptr;
+}
+void* w2x_ims_gninc_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->gptr) b->gptr = b->gnext() + 1;
+    return b->gptr;
+}
+void* w2x_ims_gndec_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->gptr) b->gptr = b->gnext() - 1;
+    return b->gptr;
+}
+void w2x_ims_sb_init_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    b->eback = b->gptr = b->egptr = nullptr;
+    b->pbase = b->pptr = b->epptr = nullptr;
+}
+void w2x_ims_init_c(void* a, void* b, void* c, void* d, void* e, void* f) {
+    (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;
+}
+void* w2x_ims_getloc_c(void* retSlot, void* self) {
+    (void)self;
+    long long zero = 0;
+    std::memcpy(retSlot, &zero, sizeof(zero));
+    return retSlot;
+}
+int w2x_ims_sputc_c(void* self, int ch) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->pptr && b->epptr && b->pptr != b->epptr) {
+        *static_cast<unsigned char*>(b->pptr) = (unsigned char)ch;
+        b->pptr = b->pnext() + 1;
+        return ch;
+    }
+    return w2x_mscp_overflow_c(self, ch);
+}
+long long w2x_ims_sputn_c(void* self, const void* src, long long n) {
+    return w2x_mscp_xsputn_c(self, src, n);
+}
+int w2x_ims_sbumpc_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->gptr && b->egptr && b->gptr != b->egptr) {
+        int ch = *static_cast<const unsigned char*>(b->gptr);
+        b->gptr = b->gnext() + 1;
+        return ch;
+    }
+    return w2x_mscp_uflow_c(self);
+}
+int w2x_ims_sgetc_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->gptr && b->egptr && b->gptr != b->egptr) {
+        return *static_cast<const unsigned char*>(b->gptr);
+    }
+    return w2x_mscp_underflow_c(self);
+}
+long long w2x_ims_pnavail_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (!b || !b->pptr || !b->epptr) return 0;
+    return (long long)b->pend() - (long long)b->pnext();
+}
+void w2x_ims_pbump_c(void* self, int n) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (b->pptr) b->pptr = b->pnext() + n;
+}
+long long w2x_ims_gnavail_c(void* self) {
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (!b || !b->gptr || !b->egptr) return 0;
+    return (long long)b->gend() - (long long)b->gnext();
+}
+
+// ---------------------------------------------------------------------------
+// basic_ios<char> / basic_ostream<char> / basic_istream<char>
+// ---------------------------------------------------------------------------
+
+void w2x_ims_ios_ctor_c(void* self) {
+    MsStream* s = asStream(self);
+    std::memset(s, 0, sizeof(MsStream));
+    s->flags = 0x882;
+    s->fill = (long long)' ';
+}
+void w2x_ims_ios_dtor_c(void* self) {
+    asStream(self)->rdbuf = nullptr;
+}
+void* w2x_ims_ios_rdbuf_c(void* self) {
+    return asStream(self)->rdbuf;
+}
+void w2x_ims_ios_setstate_c(void* self, int st, unsigned char mask) {
+    MsStream* s = asStream(self);
+    if (mask) s->state |= st;
+    else s->state = st;
+}
+void* w2x_ims_ios_tie_c(void* self) {
+    return asStream(self)->tiePtr;
+}
+unsigned char w2x_ims_ios_fill_c(void* self) {
+    return (unsigned char)(asStream(self)->fill & 0xFF);
+}
+void w2x_ims_ostream_ctor_c(void* self, void* sb, unsigned char isStd) {
+    (void)isStd;
+    w2x_ims_ios_ctor_c(self);
+    asStream(self)->rdbuf = sb;
+}
+void w2x_ims_ostream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
+void w2x_ims_ostream_osfx_c(void* self) {
+    MsStream* s = asStream(self);
+    if (s->rdbuf && !(s->state & (kIosFail | kIosBad))) {
+        w2x_mscp_sync_c(s->rdbuf);
+    }
+}
+void* w2x_ims_ostream_puti_c(void* self, int value) {
+    MsStream* s = asStream(self);
+    if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
+        s->state |= kIosFail;
+        return self;
+    }
+    char tmp[40];
+    int n = std::snprintf(tmp, sizeof(tmp), "%d", value);
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(tmp)) n = (int)sizeof(tmp) - 1;
+    w2x_mscp_xsputn_c(s->rdbuf, tmp, n);
+    return self;
+}
+void* w2x_ims_ostream_putk_c(void* self, unsigned long long value) {
+    MsStream* s = asStream(self);
+    if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
+        s->state |= kIosFail;
+        return self;
+    }
+    char tmp[40];
+    int n = std::snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)value);
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(tmp)) n = (int)sizeof(tmp) - 1;
+    w2x_mscp_xsputn_c(s->rdbuf, tmp, n);
+    return self;
+}
+void* w2x_ims_ostream_write_c(void* self, const void* src, long long n) {
+    MsStream* s = asStream(self);
+    if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
+        s->state |= kIosFail;
+        return self;
+    }
+    w2x_mscp_xsputn_c(s->rdbuf, src, n);
+    return self;
+}
+void* w2x_ims_ostream_flush_c(void* self) {
+    MsStream* s = asStream(self);
+    if (s->rdbuf && !(s->state & kIosBad)) w2x_mscp_sync_c(s->rdbuf);
+    return self;
+}
+void w2x_ims_istream_ctor_c(void* self, void* sb, unsigned char isStd) {
+    (void)isStd;
+    w2x_ims_ios_ctor_c(self);
+    asStream(self)->rdbuf = sb;
+}
+void w2x_ims_istream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
+
+// codecvt<char,char,Mbstatet>
+int w2x_ims_codecvt_in_c(void* mbstate, const char* from,
+                         const char* fromEnd, const char** fromNext,
+                         char* to, const char* toEnd,
+                         char** toNext) {
+    (void)mbstate;
+    size_t n = (size_t)(fromEnd - from);
+    if ((size_t)(toEnd - to) < n) n = (size_t)(toEnd - to);
+    std::memcpy(to, from, n);
+    if (fromNext) *fromNext = from + n;
+    if (toNext) *toNext = to + n;
+    if (from + n == fromEnd) return 1;
+    if (to + n == toEnd) return 2;
+    return 3;
+}
+int w2x_ims_codecvt_out_c(void* mbstate, const char* from,
+                          const char* fromEnd, const char** fromNext,
+                          char* to, const char* toEnd,
+                          char** toNext) {
+    return w2x_ims_codecvt_in_c(mbstate, from, fromEnd, fromNext, to, toEnd, toNext);
+}
+int w2x_ims_codecvt_unshift_c(void* mbstate, char* to,
+                               const char* toEnd, char** toNext) {
+    (void)mbstate; (void)toEnd;
+    if (toNext) *toNext = to;
+    return 0;
+}
+unsigned char w2x_ims_codecvt_noconv_c(void* self) {
+    (void)self;
+    return 1;
+}
+unsigned long long w2x_ims_codecvt_getcat_c(void** pfacet, void* loc) {
+    (void)loc;
+    static unsigned long long g_id = 0;
+    if (pfacet) *pfacet = nullptr;
+    return ++g_id;
+}
+const char* w2x_ims_syserror_map_c(int code) {
+    return std::strerror(code);
+}
+const char* w2x_ims_winerror_map_c(int code) {
+    (void)code;
+    return "unknown error";
+}
+unsigned char w2x_ims_ios_not_c(void* self) {
+    return (asStream(self)->state & (kIosFail | kIosBad)) ? 1 : 0;
+}
+
+// _Fiopen narrow
+FILE* w2x_ims_fiopen_c(const char* fname, int mode, int prot) {
+    (void)prot;
+    bool in  = (mode & 1) != 0;
+    bool out = (mode & 2) != 0;
+    bool app = (mode & 8) != 0;
+    bool trunc = (mode & 0x10) != 0;
+    char base[4] = "r";
+    if (in && out)  std::strncpy(base, app ? "a+" : (trunc ? "w+" : "r+"), 3);
+    else if (out)   std::strncpy(base, app ? "a" : "w", 3);
+    else            std::strncpy(base, "r", 3);
+    base[3] = 0;
+    return std::fopen(fname, base);
+}
+
+// ---------------------------------------------------------------------------
+// Wide iostream + remaining MSVCP140 runtime exports.
+// ---------------------------------------------------------------------------
 
 // --- basic_streambuf<wchar_t> accessors --------------------------------------
 
@@ -880,6 +1146,34 @@ FILE* w2x_ims_fiopen_w(const unsigned short* fname, int mode, int prot) {
 }
 
 // ---------------------------------------------------------------------------
+// Global std::cout / std::cerr objects (narrow)
+// ---------------------------------------------------------------------------
+
+static char w2x_cout_buf[4096];
+static char w2x_cerr_buf[4096];
+static MsBuf w2x_cout_sb;
+static MsBuf w2x_cerr_sb;
+
+MsStream w2x_std_cout;
+MsStream w2x_std_cerr;
+
+__attribute__((constructor)) static void w2x_init_std_streams() {
+    resetBuf(&w2x_cout_sb);
+    w2x_cout_sb.vftable = streambufVftableC();
+    w2x_ims_setp2_c(&w2x_cout_sb, w2x_cout_buf, w2x_cout_buf + 4096);
+    w2x_ims_setg_c(&w2x_cout_sb, w2x_cout_buf, w2x_cout_buf, w2x_cout_buf);
+    w2x_ims_ios_ctor_c(&w2x_std_cout);
+    asStream(&w2x_std_cout)->rdbuf = &w2x_cout_sb;
+
+    resetBuf(&w2x_cerr_sb);
+    w2x_cerr_sb.vftable = streambufVftableC();
+    w2x_ims_setp2_c(&w2x_cerr_sb, w2x_cerr_buf, w2x_cerr_buf + 4096);
+    w2x_ims_setg_c(&w2x_cerr_sb, w2x_cerr_buf, w2x_cerr_buf, w2x_cerr_buf);
+    w2x_ims_ios_ctor_c(&w2x_std_cerr);
+    asStream(&w2x_std_cerr)->rdbuf = &w2x_cerr_sb;
+}
+
+// ---------------------------------------------------------------------------
 // Import lookup table (MSVCP140.dll mangled names -> implementations)
 // ---------------------------------------------------------------------------
 
@@ -1023,6 +1317,66 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?_Xbad_function_call@std@@YAXXZ", (void*)&w2x_ims_xbad_function_w },
     { "?_Throw_Cpp_error@std@@YAXH@Z", (void*)&w2x_ims_throw_cpp_error_w },
     { "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z", (void*)&w2x_ims_fiopen_w },
+    // basic_ios<char>
+    { "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ", (void*)&w2x_ims_ios_ctor_c },
+    { "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_ios_dtor_c },
+    { "?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ", (void*)&w2x_ims_ios_rdbuf_c },
+    { "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z", (void*)&w2x_ims_ios_setstate_c },
+    { "?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ", (void*)&w2x_ims_ios_tie_c },
+    { "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ", (void*)&w2x_ims_ios_fill_c },
+    // basic_ostream<char>
+    { "??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z", (void*)&w2x_ims_ostream_ctor_c },
+    { "??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_ostream_dtor_c },
+    { "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ", (void*)&w2x_ims_ostream_osfx_c },
+    { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z", (void*)&w2x_ims_ostream_puti_c },
+    { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z", (void*)&w2x_ims_ostream_putk_c },
+    { "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z", (void*)&w2x_ims_ostream_write_c },
+    { "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ", (void*)&w2x_ims_ostream_flush_c },
+    // basic_istream<char>
+    { "??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z", (void*)&w2x_ims_istream_ctor_c },
+    { "??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_istream_dtor_c },
+    // basic_streambuf<char> accessors
+    { "?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ", (void*)&w2x_ims_showmanyc_c },
+    { "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ", (void*)&w2x_ims_sb_init_c },
+    { "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAPEAD0PEAH001@Z", (void*)&w2x_ims_init_c },
+    { "?_Pnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ", (void*)&w2x_ims_pnavail_c },
+    { "?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ", (void*)&w2x_ims_pninc_c },
+    { "?pbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z", (void*)&w2x_ims_pbump_c },
+    { "?_Gnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ", (void*)&w2x_ims_gnavail_c },
+    { "?_Gninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ", (void*)&w2x_ims_gninc_c },
+    { "?_Gndec@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ", (void*)&w2x_ims_gndec_c },
+    { "?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ", (void*)&w2x_ims_epptr_c },
+    { "?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z", (void*)&w2x_ims_setg_c },
+    { "?gbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z", (void*)&w2x_ims_gbump_c },
+    { "?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ", (void*)&w2x_ims_egptr_c },
+    { "?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ", (void*)&w2x_ims_pptr_c },
+    { "?gptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ", (void*)&w2x_ims_gptr_c },
+    { "?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ", (void*)&w2x_ims_eback_c },
+    { "?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z", (void*)&w2x_ims_sputn_c },
+    { "?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z", (void*)&w2x_ims_sputc_c },
+    { "?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ", (void*)&w2x_ims_sgetc_c },
+    { "?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ", (void*)&w2x_ims_sbumpc_c },
+    { "?getloc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEBA?AVlocale@2@XZ", (void*)&w2x_ims_getloc_c },
+    { "?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z", (void*)&w2x_ims_setp3_c },
+    { "?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z", (void*)&w2x_ims_setp2_c },
+    { "?pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ", (void*)&w2x_ims_pninc_c },
+    { "??7ios_base@std@@QEBA_NXZ", (void*)&w2x_ims_ios_not_c },
+    // codecvt<char,char,Mbstatet>
+    { "?_Getcat@?$codecvt@DDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z", (void*)&w2x_ims_codecvt_getcat_c },
+    { "?id@?$codecvt@DDU_Mbstatet@@@std@@2V0locale@2@A", (void*)&w2x_ims_codecvt_getcat_c },
+    { "?unshift@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEAD1AEAPEAD@Z", (void*)&w2x_ims_codecvt_unshift_c },
+    { "?out@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z", (void*)&w2x_ims_codecvt_out_c },
+    { "?in@?$codecvt@DDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEAD3AEAPEAD@Z", (void*)&w2x_ims_codecvt_in_c },
+    { "?always_noconv@codecvt_base@std@@QEBA_NXZ", (void*)&w2x_ims_codecvt_noconv_c },
+    // error maps
+    { "?_Winerror_map@std@@YAHH@Z", (void*)&w2x_ims_winerror_map_c },
+    { "?_Syserror_map@std@@YAPEBDH@Z", (void*)&w2x_ims_syserror_map_c },
+    // cout/cerr are data symbols (defined as globals above)
+    // _Fiopen narrow
+    { "?_Fiopen@std@@YAPEAU_iobuf@@PEBDHH@Z", (void*)&w2x_ims_fiopen_c },
+    // cout / cerr (data objects)
+    { "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A", (void*)&w2x_std_cout },
+    { "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A", (void*)&w2x_std_cerr },
     // C11-ish runtime helpers (plain names)
     { "_Query_perf_counter", (void*)&w2x_ims_query_perf_counter_w },
     { "_Query_perf_frequency", (void*)&w2x_ims_query_perf_frequency_w },
