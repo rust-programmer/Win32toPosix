@@ -102,6 +102,7 @@ w2x_dll_library(combase   Source/combase.cpp)
 w2x_dll_library(shcore    Source/shcore.cpp)
 w2x_dll_library(appmodel  Source/appmodel.cpp)
 set_target_properties(appmodel PROPERTIES OUTPUT_NAME "api-ms-win-appmodel-runtime-l1-1-2")
+w2x_dll_library(userenv    Source/userenv.cpp)
 w2x_dll_library(winmm     Source/winmm.cpp)
 w2x_dll_library(dbghelp   Source/dbghelp.cpp)
 w2x_dll_library(crypt32   Source/crypt32.cpp)
@@ -159,7 +160,7 @@ target_link_libraries(win32toposix PRIVATE
     -Wl,--no-as-needed
     win32toposix_base
     kernel32 user32 gdi32 comctl32 ole32 oleaut32 comdlg32 shell32 shlwapi
-    advapi32 version setupapi psapi ucrtbase iphlpapi gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm msvcp140 vcruntime140 vcruntime140_1
+    advapi32 version setupapi psapi ucrtbase iphlpapi gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm msvcp140 vcruntime140 vcruntime140_1 userenv
     -Wl,--as-needed
 )
 # Consumers of the "win32toposix" target also link every per-DLL library
@@ -168,7 +169,7 @@ target_link_libraries(win32toposix PRIVATE
 target_link_libraries(win32toposix INTERFACE
     win32toposix_base
     kernel32 user32 gdi32 comctl32 ole32 oleaut32 comdlg32 shell32 shlwapi
-    advapi32 version setupapi psapi ucrtbase iphlpapi gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm msvcp140 vcruntime140 vcruntime140_1
+    advapi32 version setupapi psapi ucrtbase iphlpapi gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm msvcp140 vcruntime140 vcruntime140_1 userenv
 )
 set_target_properties(win32toposix PROPERTIES
     OUTPUT_NAME win32toposix
@@ -236,7 +237,7 @@ endif()
 install(TARGETS
         win32toposix_base pe_dll_core kernel32 user32 gdi32 comctl32 ole32 oleaut32 comdlg32
         shell32 shlwapi advapi32 version setupapi psapi ucrtbase iphlpapi
-        msvcp140 vcruntime140 vcruntime140_1 gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm win32toposix
+        msvcp140 vcruntime140 vcruntime140_1 gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm win32toposix userenv
     LIBRARY DESTINATION lib
 )
 install(TARGETS win32toposix-run RUNTIME DESTINATION bin)

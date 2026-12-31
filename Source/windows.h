@@ -1341,6 +1341,12 @@ int GetUserNameW(
     unsigned long*  pnSize
 );
 
+BOOL WINAPI GetUserProfileDirectoryW(
+    HANDLE  hToken,
+    LPWSTR  lpProfileDir,
+    LPDWORD lpcchSize
+);
+
 #ifdef __cplusplus
 }
 #endif
