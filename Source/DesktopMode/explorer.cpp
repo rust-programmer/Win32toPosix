@@ -957,6 +957,7 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_winX = x - g_dragOffX;
                 g_winY = y - g_dragOffY;
                 InvalidateRect(hwnd, nullptr, TRUE);
+                UpdateWindow(hwnd);
                 return 0;
             }
             if (g_winResizing) {
@@ -967,6 +968,7 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_winW = nw;
                 g_winH = nh;
                 InvalidateRect(hwnd, nullptr, TRUE);
+                UpdateWindow(hwnd);
                 return 0;
             }
             return 0;
