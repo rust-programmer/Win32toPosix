@@ -755,13 +755,16 @@ void shellPaint(HWND hwnd) {
         HBRUSH pbg = CreateSolidBrush(RGB(248, 248, 248));
         FillRect(dc, &pr, pbg);
         DeleteObject(pbg);
-        HGDIOBJ pen = CreatePen(PS_SOLID, 1, RGB(180, 180, 180));
-        HGDIOBJ oldPen = SelectObject(dc, pen);
-        HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        Rectangle(dc, px, py, px + pw, py + ph);
-        SelectObject(dc, oldBrush);
-        SelectObject(dc, oldPen);
-        DeleteObject(pen);
+        HGDIOBJ penBrush = CreateSolidBrush(RGB(180, 180, 180));
+        RECT b1{px, py, px + pw, py + 1};
+        RECT b2{px, py + ph - 1, px + pw, py + ph};
+        RECT b3{px, py, px + 1, py + ph};
+        RECT b4{px + pw - 1, py, px + pw, py + ph};
+        FillRect(dc, &b1, penBrush);
+        FillRect(dc, &b2, penBrush);
+        FillRect(dc, &b3, penBrush);
+        FillRect(dc, &b4, penBrush);
+        DeleteObject(penBrush);
         const char16_t* items[3] = {u"File Explorer", u"Refresh Desktop", u"Exit"};
         for (int i = 0; i < 3; ++i) {
             RECT ir{px + 8, py + 8 + i * 36, px + pw - 8, py + 8 + (i + 1) * 36 - 4};
