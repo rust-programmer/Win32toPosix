@@ -974,6 +974,7 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONUP:
             g_winDragging = false;
             g_winResizing = false;
+            ReleaseCapture();
             return 0;
         case WM_PAINT:
             shellPaint(hwnd);
@@ -992,12 +993,14 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 // resize handle (bottom-right)
                 if (x >= wx + ww - 12 && x < wx + ww && y >= wy + wh - 12 && y < wy + wh) {
                     g_winResizing = true;
+                    SetCapture(hwnd);
                     return 0;
                 }
                 // title bar drag
                 if (y >= wy && y < wy + 28) {
                     g_winDragging = true;
                     g_dragOffX = x - wx;
+                    SetCapture(hwnd);
                     g_dragOffY = y - wy;
                     return 0;
                 }
@@ -1011,9 +1014,7 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     return 0;
                 }
-                // click outside panel closes it
-                g_browserOpen = false;
-                InvalidateRect(hwnd, nullptr, TRUE);
+                // click outside panel: keep window open, handle desktop
                 // fall through to desktop handling
             }
             // Start menu panel click?
