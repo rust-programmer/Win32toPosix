@@ -40,6 +40,7 @@ const int kRowH = 22;
 HWND g_hwnd = nullptr;
 bool g_shellMode = false;
 bool g_startOpen = false;
+bool g_browserOpen = false;
 int g_screenW = 1280;
 int g_screenH = 800;
 
@@ -778,6 +779,19 @@ void shellPaint(HWND hwnd) {
 }
 
 LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_browserOpen) {
+        if (msg == WM_CLOSE) {
+            g_browserOpen = false;
+            g_startOpen = false;
+            InvalidateRect(hwnd, nullptr, TRUE);
+            return 0;
+        }
+        if (msg == WM_PAINT) {
+            // fall through to paintWindow below
+        } else {
+            return WndProc(hwnd, msg, wp, lp);
+        }
+    }
     switch (msg) {
         case WM_CREATE:
             g_hwnd = hwnd;
@@ -799,7 +813,8 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ERASEBKGND:
             return 1;
         case WM_PAINT:
-            shellPaint(hwnd);
+            if (g_browserOpen) paintWindow(hwnd);
+            else shellPaint(hwnd);
             return 0;
         case WM_LBUTTONDOWN: {
             int x = (short)LOWORD(lp);
@@ -812,16 +827,9 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (x >= px && x < px + pw && y >= py && y < py + ph) {
                     int idx = (y - (py + 8)) / 36;
                     if (idx == 0) {
-                        STARTUPINFOW si{}; si.cb = sizeof(si);
-                        PROCESS_INFORMATION pi{};
-                        std::u16string sp = selfPath();
-                        std::u16string cl = u"\"" + sp + u"\"";
-                        std::vector<char16_t> buf(cl.begin(), cl.end());
-                        buf.push_back(0);
-                        CreateProcessW(sp.c_str(), buf.data(), nullptr, nullptr, 0, 0,
-                                       nullptr, nullptr, &si, &pi);
-                        if (pi.hProcess) CloseHandle(pi.hProcess);
-                        if (pi.hThread) CloseHandle(pi.hThread);
+                        g_browserOpen = true;
+                        g_cwd = getFolder(CSIDL_DESKTOPDIRECTORY, "Desktop");
+                        refreshListing();
                     } else if (idx == 1) {
                         refreshListing();
                         InvalidateRect(hwnd, nullptr, TRUE);
