@@ -472,15 +472,15 @@ void paintWindow(HWND hwnd) {
         FillRect(dc, &wrect, wbg);
         DeleteObject(wbg);
         // title bar
-        RECT tbar{wx, wy, wx + ww, wy + 28};
+        RECT tbar{wx, wy, wx + ww, wy + 24};
         HBRUSH tbg = CreateSolidBrush(RGB(0, 120, 215));
         FillRect(dc, &tbar, tbg);
         DeleteObject(tbg);
         SetTextColor(dc, RGB(255, 255, 255));
-        RECT ttext{wx + 8, wy, wx + ww - 32, wy + 28};
+        RECT ttext{wx + 8, wy, wx + ww - 32, wy + 24};
         DrawTextW(dc, u"File Explorer", -1, &ttext, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         // close button
-        RECT cbtn{wx + ww - 28, wy + 2, wx + ww - 2, wy + 26};
+        RECT cbtn{wx + ww - 28, wy + 2, wx + ww - 2, wy + 22};
         HBRUSH cbg = CreateSolidBrush(RGB(220, 60, 60));
         FillRect(dc, &cbtn, cbg);
         DeleteObject(cbg);
@@ -997,7 +997,7 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
                 // title bar drag
-                if (y >= wy && y < wy + 28) {
+                if (y >= wy && y < wy + 24) {
                     g_winDragging = true;
                     g_dragOffX = x - wx;
                     SetCapture(hwnd);
