@@ -167,6 +167,7 @@ struct Options {
     bool desktopMode = false;
     bool verbose = false;
     bool noRun = false;
+    bool ignoreLoadErrors = false;
     bool help = false;
 };
 
@@ -187,6 +188,7 @@ void printUsage(FILE* out, const char* prog) {
         "      --list-dlls           also print every imported DLL name\n"
         "      --verbose             print extra resolution detail\n"
         "      --no-run              validate imports without executing the image\n"
+        "      --ignore-load-error   launch even if import verification reported errors\n"
         "      --desktop-mode        launch the bundled explorer.exe desktop shell\n"
         "  -h, --help                show this help\n"
         "\n"
@@ -218,6 +220,8 @@ bool parseArgs(int argc, char** argv, Options& opts) {
             opts.verbose = true;
         } else if (a == "--no-run") {
             opts.noRun = true;
+        } else if (a == "--ignore-load-error") {
+            opts.ignoreLoadErrors = true;
         } else if (a == "--desktop-mode") {
             opts.desktopMode = true;
         } else if (a.size() && a[0] == '-') {
@@ -1373,7 +1377,7 @@ int main(int argc, char** argv) {
         // Actually execute the Windows image: this is what the compatibility
         // layer is for. --no-run keeps the historical verify-only behaviour.
         if (!opts.noRun && info.isExecutable && info.isPe32Plus &&
-            info.entryPointRva != 0 && !vr.hadError) {
+            info.entryPointRva != 0 && (!vr.hadError || opts.ignoreLoadErrors)) {
             g_execSearchDirs = &searchDirs;
             // Grow the main thread's committed stack so Dart's OSThread
             // constructor (which reads the committed [stack] region via
@@ -1421,7 +1425,7 @@ int main(int argc, char** argv) {
                 pthread_attr_destroy(&attr);
                 pthread_join(tid, nullptr);
             }
-        } else if (!opts.noRun && info.isExecutable && vr.hadError) {
+        } else if (!opts.noRun && info.isExecutable && vr.hadError && !opts.ignoreLoadErrors) {
             win32toposix_error("image failed to load; refusing to launch", false);
         } else if (!opts.noRun && info.isExecutable && !info.isPe32Plus) {
             win32toposix_warning("[ERROR] cannot execute: 32-bit (PE32) images are not supported on this x86-64 Linux host");

@@ -29,6 +29,9 @@
 #include <QImage>
 #include <QPixmap>
 #include <QIcon>
+#include <QBuffer>
+#include <QDataStream>
+#include <QByteArray>
 #include <QDateTime>
 #include <QEventLoop>
 #include <QMessageBox>
@@ -66,12 +69,188 @@ namespace {
 // Lazily create the QApplication our window/control/menu mapping needs. The
 // running Windows app never constructs one itself (it uses Win32 windows), so
 // the first user32 entry that touches actual widgets bootstraps it.
+
+static const uint8_t* w2xResDir(const uint8_t* base) {
+    if (!base) return nullptr;
+    uint32_t lfanew = 0;
+    memcpy(&lfanew, base + 0x3C, 4);
+    if (lfanew == 0 || lfanew > 0x100000) return nullptr;
+    const uint8_t* nt = base + lfanew;
+    if (memcmp(nt, "PE\0\0", 4) != 0) return nullptr;
+    const uint8_t* opt = nt + 24;
+    uint16_t magic = 0;
+    memcpy(&magic, opt, 2);
+    uint32_t dataDirOff = (magic == 0x20B) ? 112 : 96;
+    uint32_t resRva = 0;
+    memcpy(&resRva, opt + dataDirOff + 2 * 8, 4);
+    if (!resRva) return nullptr;
+    return base + resRva;
+}
+
+static const uint8_t* w2xResFindEntry(const uint8_t* base, const void* lpType, const void* lpName) {
+    const uint8_t* res = w2xResDir(base);
+    if (!res) return nullptr;
+    auto findInDir = [&](const uint8_t* dir, const void* wanted) -> const uint8_t* {
+        uint16_t named = 0, ided = 0;
+        memcpy(&named, dir + 12, 2);
+        memcpy(&ided, dir + 14, 2);
+        uint32_t total = (uint32_t)named + ided;
+        for (uint32_t i = 0; i < total; ++i) {
+            const uint8_t* e = dir + 16 + i * 8;
+            uint32_t nameOrId = 0, off = 0;
+            memcpy(&nameOrId, e, 4);
+            memcpy(&off, e + 4, 4);
+            bool match = false;
+            if ((uintptr_t)wanted <= 0xFFFF) {
+                match = ((nameOrId & 0x80000000u) == 0 && nameOrId == (uint32_t)(uintptr_t)wanted);
+            } else {
+                if (nameOrId & 0x80000000u) {
+                    const uint8_t* p = base + (nameOrId & 0x7FFFFFFFu);
+                    uint16_t len = 0;
+                    memcpy(&len, p, 2);
+                    const char16_t* s = reinterpret_cast<const char16_t*>(p + 2);
+                    const char16_t* w = static_cast<const char16_t*>(wanted);
+                    bool ok = true;
+                    for (int i2 = 0; i2 < len; ++i2) {
+                        char16_t a = s[i2], b = w[i2];
+                        if (b == 0) { ok = false; break; }
+                        if (a >= u'A' && a <= u'Z') a = static_cast<char16_t>(a - u'A' + u'a');
+                        if (b >= u'A' && b <= u'Z') b = static_cast<char16_t>(b - u'A' + u'a');
+                        if (a != b) { ok = false; break; }
+                    }
+                    if (ok && w[len] != 0) ok = false;
+                    match = ok;
+                }
+            }
+            if (match) return res + (off & 0x7FFFFFFFu);
+        }
+        return nullptr;
+    };
+    const uint8_t* typeDir = findInDir(res, lpType);
+    if (!typeDir) return nullptr;
+    const uint8_t* nameDir = findInDir(typeDir, lpName);
+    if (!nameDir) return nullptr;
+    uint16_t named = 0, ided = 0;
+    memcpy(&named, nameDir + 12, 2);
+    memcpy(&ided, nameDir + 14, 2);
+    if ((uint32_t)named + ided == 0) return nullptr;
+    uint32_t off = 0;
+    memcpy(&off, nameDir + 16 + 4, 4);
+    if (off & 0x80000000u) return nullptr;
+    return res + off;
+}
+
+static const uint8_t* w2xFirstResourceData(const uint8_t* base, const void* type, uint32_t* outSize) {
+    const uint8_t* res = w2xResDir(base);
+    if (!res) return nullptr;
+    uint16_t named = 0, ided = 0;
+    memcpy(&named, res + 12, 2);
+    memcpy(&ided, res + 14, 2);
+    uint32_t total = (uint32_t)named + ided;
+    for (uint32_t i = 0; i < total; ++i) {
+        const uint8_t* e = res + 16 + i * 8;
+        uint32_t nameOrId = 0, off = 0;
+        memcpy(&nameOrId, e, 4);
+        memcpy(&off, e + 4, 4);
+        bool match = false;
+        if ((uintptr_t)type <= 0xFFFF) {
+            match = ((nameOrId & 0x80000000u) == 0 && nameOrId == (uint32_t)(uintptr_t)type);
+        } else {
+            // string type not needed for icon
+        }
+        if (!match) continue;
+        if (!(off & 0x80000000u)) continue;
+        const uint8_t* typeDir = res + (off & 0x7FFFFFFFu);
+        uint16_t n2 = 0, i2 = 0;
+        memcpy(&n2, typeDir + 12, 2);
+        memcpy(&i2, typeDir + 14, 2);
+        if ((uint32_t)n2 + i2 == 0) continue;
+        const uint8_t* firstEntry = typeDir + 16;
+        uint32_t firstId = 0;
+        memcpy(&firstId, firstEntry, 4);
+        void* wanted = (firstId & 0x80000000u)
+            ? (void*)(base + (firstId & 0x7FFFFFFFu))
+            : (void*)(uintptr_t)firstId;
+        const uint8_t* de = w2xResFindEntry(base, type, wanted);
+        if (!de) continue;
+        uint32_t dataRva = 0, size = 0;
+        memcpy(&dataRva, de, 4);
+        memcpy(&size, de + 4, 4);
+        if (outSize) *outSize = size;
+        return base + dataRva;
+    }
+    return nullptr;
+}
+
+static const uint8_t* w2xResFindById(const uint8_t* base, const void* type, uint32_t id, uint32_t* outSize) {
+    void* wanted = (void*)(uintptr_t)id;
+    const uint8_t* de = w2xResFindEntry(base, type, wanted);
+    if (!de) return nullptr;
+    uint32_t dataRva = 0, size = 0;
+    memcpy(&dataRva, de, 4);
+    memcpy(&size, de + 4, 4);
+    if (outSize) *outSize = size;
+    return base + dataRva;
+}
+
+static bool w2xIsGuiExe() {
+    const uint8_t* base = reinterpret_cast<const uint8_t*>(w2x::peDllGetExeBase());
+    if (!base) return false;
+    uint32_t lfanew = 0;
+    memcpy(&lfanew, base + 0x3C, 4);
+    if (lfanew == 0 || lfanew > 0x100000) return false;
+    const uint8_t* nt = base + lfanew;
+    if (memcmp(nt, "PE\0\0", 4) != 0) return false;
+    const uint8_t* opt = nt + 24;
+    uint16_t magic = 0;
+    memcpy(&magic, opt, 2);
+    uint16_t subsystem = 0;
+    memcpy(&subsystem, opt + 68, 2);
+    return subsystem == 2;
+}
+
+static QIcon w2xExtractExeIcon() {
+    if (!w2xIsGuiExe()) return {};
+    const uint8_t* base = reinterpret_cast<const uint8_t*>(w2x::peDllGetExeBase());
+    if (!base) return {};
+    uint32_t groupSize = 0;
+    const uint8_t* groupData = w2xFirstResourceData(base, (void*)14, &groupSize);
+    if (!groupData || groupSize < 6) return {};
+    uint16_t count = *(const uint16_t*)(groupData + 4);
+    if (count == 0) return {};
+    const uint8_t* entry = groupData + 6;
+    uint16_t nID = *(const uint16_t*)(entry + 12);
+    uint32_t iconSize = 0;
+    const uint8_t* iconData = w2xResFindById(base, (void*)3, nID, &iconSize);
+    if (!iconData || iconSize == 0) return {};
+    QByteArray ico;
+    QDataStream ds(&ico, QIODevice::WriteOnly);
+    ds.setByteOrder(QDataStream::LittleEndian);
+    ds << (quint16)0 << (quint16)1 << (quint16)1;
+    quint8 w = entry[0] == 0 ? (quint8)0 : entry[0]; // 0 means 256 in ICO
+    quint8 h = entry[1] == 0 ? (quint8)0 : entry[1];
+    quint8 colors = entry[2];
+    quint8 reserved = entry[3];
+    quint16 planes = *(const quint16*)(entry + 4);
+    quint16 bitCount = *(const quint16*)(entry + 6);
+    quint32 bytesInRes = iconSize;
+    quint32 offset = 6 + 16;
+    ds << w << h << colors << reserved << planes << bitCount << bytesInRes << offset;
+    ico.append(reinterpret_cast<const char*>(iconData), (int)iconSize);
+    QPixmap pm;
+    if (!pm.loadFromData(ico, "ICO")) return {};
+    return QIcon(pm);
+}
+
+
 void ensureGuiApp() {
     if (QCoreApplication::instance()) return;
     static int argc = 1;
     static char arg0[] = "win32toposix-gui";
     static char* argv[] = { arg0, nullptr };
     new QApplication(argc, argv);
+    QIcon icon = w2xExtractExeIcon();
+    if (!icon.isNull()) QApplication::setWindowIcon(icon);
 }
 
 // QWidget-backed Win32 window. Software presentation (GDI SetDIBitsToDevice /
