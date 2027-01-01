@@ -39,6 +39,7 @@ const int kRowH = 22;
 
 HWND g_hwnd = nullptr;
 bool g_shellMode = false;
+bool g_startOpen = false;
 int g_screenW = 1280;
 int g_screenH = 800;
 
@@ -745,6 +746,30 @@ void shellPaint(HWND hwnd) {
     RECT cr{g_screenW - 80, g_screenH - kTaskbarH + 4, g_screenW - 8, g_screenH - 4};
     DrawTextW(dc, clock.c_str(), -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
+    // Start menu panel.
+    if (g_startOpen) {
+        int pw = 230, ph = 200;
+        int px = 8;
+        int py = g_screenH - kTaskbarH - ph;
+        RECT pr{px, py, px + pw, py + ph};
+        HBRUSH pbg = CreateSolidBrush(RGB(248, 248, 248));
+        FillRect(dc, &pr, pbg);
+        DeleteObject(pbg);
+        HGDIOBJ pen = CreatePen(PS_SOLID, 1, RGB(180, 180, 180));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Rectangle(dc, px, py, px + pw, py + ph);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+        const char16_t* items[3] = {u"File Explorer", u"Refresh Desktop", u"Exit"};
+        for (int i = 0; i < 3; ++i) {
+            RECT ir{px + 8, py + 8 + i * 36, px + pw - 8, py + 8 + (i + 1) * 36 - 4};
+            SetTextColor(dc, RGB(20, 20, 20));
+            DrawTextW(dc, items[i], -1, &ir, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+
     SelectObject(dc, oldFont);
     EndPaint(hwnd, &ps);
 }
@@ -754,6 +779,14 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CREATE:
             g_hwnd = hwnd;
             return 0;
+        case WM_SIZE: {
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            g_screenW = rc.right > 0 ? rc.right : g_screenW;
+            g_screenH = rc.bottom > 0 ? rc.bottom : g_screenH;
+            InvalidateRect(hwnd, nullptr, TRUE);
+            return 0;
+        }
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
@@ -768,43 +801,47 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: {
             int x = (short)LOWORD(lp);
             int y = (short)HIWORD(lp);
+            // Start menu panel click?
+            if (g_startOpen) {
+                int pw = 230, ph = 200;
+                int px = 8;
+                int py = g_screenH - kTaskbarH - ph;
+                if (x >= px && x < px + pw && y >= py && y < py + ph) {
+                    int idx = (y - (py + 8)) / 36;
+                    if (idx == 0) {
+                        STARTUPINFOW si{}; si.cb = sizeof(si);
+                        PROCESS_INFORMATION pi{};
+                        std::u16string sp = selfPath();
+                        std::u16string cl = u"\"" + sp + u"\"";
+                        std::vector<char16_t> buf(cl.begin(), cl.end());
+                        buf.push_back(0);
+                        CreateProcessW(sp.c_str(), buf.data(), nullptr, nullptr, 0, 0,
+                                       nullptr, nullptr, &si, &pi);
+                        if (pi.hProcess) CloseHandle(pi.hProcess);
+                        if (pi.hThread) CloseHandle(pi.hThread);
+                    } else if (idx == 1) {
+                        refreshListing();
+                        InvalidateRect(hwnd, nullptr, TRUE);
+                    } else if (idx == 2) {
+                        PostQuitMessage(0);
+                    }
+                    g_startOpen = false;
+                    InvalidateRect(hwnd, nullptr, TRUE);
+                    return 0;
+                }
+                g_startOpen = false;
+            }
             if (y >= g_screenH - kTaskbarH) {
                 if (x >= 8 && x < 8 + kStartW) {
-                    // Start menu.
-                    HMENU menu = CreatePopupMenu();
-                    if (menu) {
-                        AppendMenuW(menu, MF_STRING, 1, u"File Explorer");
-                        AppendMenuW(menu, MF_STRING, 2, u"Refresh Desktop");
-                        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                        AppendMenuW(menu, MF_STRING, 3, u"Exit");
-                        POINT pt{8, g_screenH - kTaskbarH};
-                        int cmd = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                                      pt.x, pt.y, 0, hwnd, nullptr);
-                        DestroyMenu(menu);
-                        if (cmd == 1) {
-                            // Launch a file-explorer window.
-                            STARTUPINFOW si{}; si.cb = sizeof(si);
-                            PROCESS_INFORMATION pi{};
-                            std::u16string cmdLine = u"\"" + fromUtf8(std::string()) + u"\"";
-                            // Build path to explorer.exe next to this executable is not available; rely on PATH.
-                            std::u16string sp = selfPath();
-                            std::u16string cl = u"\"" + sp + u"\"";
-                            std::vector<char16_t> buf(cl.begin(), cl.end());
-                            buf.push_back(0);
-                            CreateProcessW(sp.c_str(), buf.data(), nullptr, nullptr, 0, 0,
-                                           nullptr, nullptr, &si, &pi);
-                            if (pi.hProcess) CloseHandle(pi.hProcess);
-                            if (pi.hThread) CloseHandle(pi.hThread);
-                        } else if (cmd == 2) {
-                            refreshListing();
-                            InvalidateRect(hwnd, nullptr, TRUE);
-                        } else if (cmd == 3) {
-                            PostQuitMessage(0);
-                        }
-                    }
+                    g_startOpen = !g_startOpen;
+                    InvalidateRect(hwnd, nullptr, TRUE);
+                } else {
+                    g_startOpen = false;
+                    InvalidateRect(hwnd, nullptr, TRUE);
                 }
                 return 0;
             }
+            g_startOpen = false;
             int idx = iconIndexAt(x, y);
             if (idx >= 0) {
                 g_selected = idx;
@@ -917,8 +954,8 @@ int main(int argc, char** argv) {
 
     if (g_shellMode) {
         g_hwnd = CreateWindowExW(0, u"Win32toPosixShell", u"Desktop",
-                                 WS_POPUP | WS_VISIBLE,
-                                 0, 0, g_screenW, g_screenH,
+                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, 900, 600,
                                  nullptr, nullptr, nullptr, nullptr);
     } else {
         g_hwnd = CreateWindowExW(0, u"Win32toPosixExplorer", u"Explorer",
@@ -931,7 +968,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     updateTitle();
-    ShowWindow(g_hwnd, SW_SHOW);
+    if (g_shellMode) ShowWindow(g_hwnd, SW_MAXIMIZE);
+    else ShowWindow(g_hwnd, SW_SHOW);
     SetForegroundWindow(g_hwnd);
     SetFocus(g_hwnd);
     InvalidateRect(g_hwnd, nullptr, TRUE);
