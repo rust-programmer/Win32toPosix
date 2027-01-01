@@ -646,6 +646,13 @@ std::u16string getFolder(int csidl, const char* fallback) {
 
 namespace {
 
+std::u16string selfPath() {
+    char16_t buf[MAX_PATH];
+    buf[0] = 0;
+    if (GetModuleFileNameW(nullptr, buf, MAX_PATH) > 0) return std::u16string(buf);
+    return u"explorer.exe";
+}
+
 const int kTaskbarH = 42;
 const int kStartW = 92;
 const int kIconW = 84;
@@ -780,7 +787,11 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             PROCESS_INFORMATION pi{};
                             std::u16string cmdLine = u"\"" + fromUtf8(std::string()) + u"\"";
                             // Build path to explorer.exe next to this executable is not available; rely on PATH.
-                            CreateProcessW(nullptr, (char16_t*)u"explorer.exe", nullptr, nullptr, 0, 0,
+                            std::u16string sp = selfPath();
+                            std::u16string cl = u"\"" + sp + u"\"";
+                            std::vector<char16_t> buf(cl.begin(), cl.end());
+                            buf.push_back(0);
+                            CreateProcessW(sp.c_str(), buf.data(), nullptr, nullptr, 0, 0,
                                            nullptr, nullptr, &si, &pi);
                             if (pi.hProcess) CloseHandle(pi.hProcess);
                             if (pi.hThread) CloseHandle(pi.hThread);
@@ -812,10 +823,11 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     // Open folder in a new file-explorer window.
                     STARTUPINFOW si{}; si.cb = sizeof(si);
                     PROCESS_INFORMATION pi{};
-                    std::u16string cl = u"explorer.exe \"" + full + u"\"";
+                    std::u16string sp = selfPath();
+                    std::u16string cl = u"\"" + sp + u"\" \"" + full + u"\"";
                     std::vector<char16_t> buf(cl.begin(), cl.end());
                     buf.push_back(0);
-                    CreateProcessW(nullptr, buf.data(), nullptr, nullptr, 0, 0,
+                    CreateProcessW(sp.c_str(), buf.data(), nullptr, nullptr, 0, 0,
                                    nullptr, nullptr, &si, &pi);
                     if (pi.hProcess) CloseHandle(pi.hProcess);
                     if (pi.hThread) CloseHandle(pi.hThread);
