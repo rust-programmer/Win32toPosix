@@ -28,6 +28,14 @@ const char* kPrefix = "[win32toposix]";
 
 std::string g_lastUnresolvedDll;
 std::string g_lastUnresolvedFunc;
+int g_nativeMissingCount = 0;
+std::vector<std::pair<std::string,std::string>> g_nativeMissingList;
+static void recordUnresolvedNativeImport(const std::string& dll, const std::string& func) {
+    g_lastUnresolvedDll = dll;
+    g_lastUnresolvedFunc = func;
+    ++g_nativeMissingCount;
+    g_nativeMissingList.emplace_back(dll, func);
+}
 
 // Bundled native DLLs mapped while checking the executable's imports. Their
 // DllMain/TLS callbacks must run once the TEB is installed, before the
@@ -529,8 +537,7 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
             }
         }
         // Fall back to the stub, never NULL.
-        g_lastUnresolvedDll = dllName;
-        g_lastUnresolvedFunc = "#" + std::to_string(ordinal);
+        recordUnresolvedNativeImport(dllName, "#" + std::to_string(ordinal));
         void* win64 = w2x::peDllWrapSysvForWindows((void*)unresolvedImportStub);
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
@@ -540,8 +547,7 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     // addresses already use the Windows x64 ABI, so return them unwrapped.
     if (w2x::PeDll* native = w2x::peDllFindByName(dllName.c_str())) {
         if (void* p = w2x::peDllGetProcAddress(native, funcName.c_str())) return p;
-        g_lastUnresolvedDll = dllName;
-        g_lastUnresolvedFunc = funcName;
+        recordUnresolvedNativeImport(dllName, funcName);
         void* win64 = w2x::peDllWrapSysvForWindows((void*)unresolvedImportStub);
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
@@ -626,8 +632,7 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     }
 
     if (!h) {
-        g_lastUnresolvedDll = dllName;
-        g_lastUnresolvedFunc = funcName;
+        recordUnresolvedNativeImport(dllName, funcName);
         void* win64 = w2x::peDllWrapSysvForWindows((void*)unresolvedImportStub);
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
@@ -635,8 +640,7 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     void* sym = dlsym(h, funcName.c_str());
     if (!sym) sym = tryMsvcp140Resolve(funcName.c_str());
     if (!sym) {
-        g_lastUnresolvedDll = dllName;
-        g_lastUnresolvedFunc = funcName;
+        recordUnresolvedNativeImport(dllName, funcName);
         void* win64 = w2x::peDllWrapSysvForWindows((void*)unresolvedImportStub);
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
@@ -702,6 +706,8 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                 g_loaderNativeDllName = mod.dllName;
                 g_loaderNativeDirs =
                     const_cast<std::vector<std::string>*>(&searchDirs);
+                g_nativeMissingCount = 0;
+                g_nativeMissingList.clear();
                 w2x::PeDll* native = w2x::peDllFindByName(mod.dllName.c_str());
                 bool freshlyLoaded = false;
                 if (!native) {
@@ -728,6 +734,17 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
                         win32toposix_info(buf);
                     }
                     ++r.modulesLoaded;
+
+                    if (freshlyLoaded && g_nativeMissingCount > 0) {
+                        for (const auto& miss : g_nativeMissingList) {
+                            std::string msg = std::string("[ERROR] entry point '") + miss.second +
+                                              "' not resolved in imported DLL '" + miss.first +
+                                              "' (used by native DLL '" + mod.dllName + "')";
+                            win32toposix_warning(msg.c_str());
+                        }
+                        r.functionsMissing += g_nativeMissingCount;
+                        r.hadError = true;
+                    }
 
                     for (const auto& fn : mod.functions) {
                         void* raw = fn.byOrdinal
