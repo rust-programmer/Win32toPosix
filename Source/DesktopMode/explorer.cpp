@@ -41,6 +41,10 @@ HWND g_hwnd = nullptr;
 bool g_shellMode = false;
 bool g_startOpen = false;
 bool g_browserOpen = false;
+int g_winX = 100, g_winY = 60, g_winW = 720, g_winH = 420;
+bool g_winDragging = false;
+bool g_winResizing = false;
+int g_dragOffX = 0, g_dragOffY = 0;
 std::u16string g_browserCwd;
 std::vector<Entry> g_browserEntries;
 int g_browserSelected = -1;
@@ -462,7 +466,7 @@ void paintWindow(HWND hwnd) {
 
     // Floating file explorer window.
     if (g_browserOpen) {
-        int wx = 100, wy = 60, ww = 720, wh = 420;
+        int wx = g_winX, wy = g_winY, ww = g_winW, wh = g_winH;
         RECT wrect{wx, wy, wx + ww, wy + wh};
         HBRUSH wbg = CreateSolidBrush(RGB(250, 250, 250));
         FillRect(dc, &wrect, wbg);
@@ -863,6 +867,64 @@ void shellPaint(HWND hwnd) {
         }
     }
 
+    // Floating file explorer window.
+    if (g_browserOpen) {
+        int wx = 100, wy = 60, ww = 720, wh = 420;
+        RECT wrect{wx, wy, wx + ww, wy + wh};
+        HBRUSH wbg = CreateSolidBrush(RGB(250, 250, 250));
+        FillRect(dc, &wrect, wbg);
+        DeleteObject(wbg);
+        // title bar
+        RECT tbar{wx, wy, wx + ww, wy + 28};
+        HBRUSH tbg = CreateSolidBrush(RGB(0, 120, 215));
+        FillRect(dc, &tbar, tbg);
+        DeleteObject(tbg);
+        SetTextColor(dc, RGB(255, 255, 255));
+        RECT ttext{wx + 8, wy, wx + ww - 32, wy + 28};
+        DrawTextW(dc, u"File Explorer", -1, &ttext, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        // close button
+        RECT cbtn{wx + ww - 28, wy + 2, wx + ww - 2, wy + 26};
+        HBRUSH cbg = CreateSolidBrush(RGB(220, 60, 60));
+        FillRect(dc, &cbtn, cbg);
+        DeleteObject(cbg);
+        SetTextColor(dc, RGB(255, 255, 255));
+        DrawTextW(dc, u"X", -1, &cbtn, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        // file list
+        int listTop = wy + 28;
+        int rowH = 20;
+        int visible = (wh - 28) / rowH;
+        if (g_browserScroll > (int)g_browserEntries.size() - visible)
+            g_browserScroll = std::max(0, (int)g_browserEntries.size() - visible);
+        if (g_browserScroll < 0) g_browserScroll = 0;
+        for (int i = g_browserScroll; i < (int)g_browserEntries.size(); ++i) {
+            int y = listTop + (i - g_browserScroll) * rowH;
+            if (y + rowH > wy + wh) break;
+            const Entry& e = g_browserEntries[i];
+            bool sel = (i == g_browserSelected);
+            if (sel) {
+                HBRUSH sb = CreateSolidBrush(RGB(0, 120, 215));
+                RECT sr{wx + 1, y, wx + ww - 1, y + rowH};
+                FillRect(dc, &sr, sb);
+                DeleteObject(sb);
+            }
+            SetTextColor(dc, sel ? RGB(255, 255, 255) : RGB(0, 0, 0));
+            if (e.isDir) drawFolderIcon(dc, wx + 4, y);
+            else drawFileIcon(dc, wx + 4, y, e.name);
+            RECT nr{wx + 40, y, wx + ww - 8, y + rowH};
+            DrawTextW(dc, e.name.c_str(), -1, &nr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+        // border
+        HGDIOBJ bbrush = CreateSolidBrush(RGB(120, 120, 120));
+        RECT b1{wx, wy, wx + ww, wy + 1};
+        RECT b2{wx, wy + wh - 1, wx + ww, wy + wh};
+        RECT b3{wx, wy, wx + 1, wy + wh};
+        RECT b4{wx + ww - 1, wy, wx + ww, wy + wh};
+        FillRect(dc, &b1, bbrush); FillRect(dc, &b2, bbrush);
+        FillRect(dc, &b3, bbrush); FillRect(dc, &b4, bbrush);
+        DeleteObject(bbrush);
+    }
+
+
     SelectObject(dc, oldFont);
     EndPaint(hwnd, &ps);
 }
@@ -888,6 +950,31 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_ERASEBKGND:
             return 1;
+        case WM_MOUSEMOVE: {
+            int x = (short)LOWORD(lp);
+            int y = (short)HIWORD(lp);
+            if (g_winDragging) {
+                g_winX = x - g_dragOffX;
+                g_winY = y - g_dragOffY;
+                InvalidateRect(hwnd, nullptr, TRUE);
+                return 0;
+            }
+            if (g_winResizing) {
+                int nw = x - g_winX;
+                int nh = y - g_winY;
+                if (nw < 200) nw = 200;
+                if (nh < 120) nh = 120;
+                g_winW = nw;
+                g_winH = nh;
+                InvalidateRect(hwnd, nullptr, TRUE);
+                return 0;
+            }
+            return 0;
+        }
+        case WM_LBUTTONUP:
+            g_winDragging = false;
+            g_winResizing = false;
+            return 0;
         case WM_PAINT:
             shellPaint(hwnd);
             return 0;
@@ -895,11 +982,23 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int x = (short)LOWORD(lp);
             int y = (short)HIWORD(lp);
             if (g_browserOpen) {
-                int wx = 100, wy = 60, ww = 720, wh = 420;
+                int wx = g_winX, wy = g_winY, ww = g_winW, wh = g_winH;
                 // close button
                 if (x >= wx + ww - 28 && x < wx + ww - 2 && y >= wy + 2 && y < wy + 26) {
                     g_browserOpen = false;
                     InvalidateRect(hwnd, nullptr, TRUE);
+                    return 0;
+                }
+                // resize handle (bottom-right)
+                if (x >= wx + ww - 12 && x < wx + ww && y >= wy + wh - 12 && y < wy + wh) {
+                    g_winResizing = true;
+                    return 0;
+                }
+                // title bar drag
+                if (y >= wy && y < wy + 28) {
+                    g_winDragging = true;
+                    g_dragOffX = x - wx;
+                    g_dragOffY = y - wy;
                     return 0;
                 }
                 // inside panel?
@@ -961,6 +1060,26 @@ LRESULT ShellWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDBLCLK: {
             int x = (short)LOWORD(lp);
             int y = (short)HIWORD(lp);
+            if (g_browserOpen) {
+                int wx = g_winX, wy = g_winY, ww = g_winW, wh = g_winH;
+                if (x >= wx && x < wx + ww && y >= wy + 28 && y < wy + wh) {
+                    int rowH = 20;
+                    int idx = g_browserScroll + (y - (wy + 28)) / rowH;
+                    if (idx >= 0 && idx < (int)g_browserEntries.size()) {
+                        const Entry& e = g_browserEntries[idx];
+                        if (e.isDir) {
+                            g_browserCwd = joinPath(g_browserCwd, e.name);
+                            refreshBrowser();
+                            g_browserSelected = -1;
+                        } else {
+                            std::u16string full = joinPath(g_browserCwd, e.name);
+                            ShellExecuteW(hwnd, u"open", full.c_str(), nullptr, g_browserCwd.c_str(), SW_SHOWNORMAL);
+                        }
+                        InvalidateRect(hwnd, nullptr, TRUE);
+                    }
+                }
+                return 0;
+            }
             int idx = iconIndexAt(x, y);
             if (idx >= 0 && idx < (int)g_entries.size()) {
                 const Entry& e = g_entries[idx];
