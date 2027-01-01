@@ -29,6 +29,11 @@
 #include <QImage>
 #include <QPixmap>
 #include <QIcon>
+#include <QProcess>
+#include <QFile>
+#include <QDir>
+#include <QTextStream>
+#include <QStandardPaths>
 #include <QBuffer>
 #include <QDataStream>
 #include <QByteArray>
@@ -210,18 +215,31 @@ static bool w2xIsGuiExe() {
 }
 
 static QIcon w2xExtractExeIcon() {
+    fprintf(stderr, "DEBUG extract: isGui=%d\n", w2xIsGuiExe());
     if (!w2xIsGuiExe()) return {};
     const uint8_t* base = reinterpret_cast<const uint8_t*>(w2x::peDllGetExeBase());
     if (!base) return {};
     uint32_t groupSize = 0;
     const uint8_t* groupData = w2xFirstResourceData(base, (void*)14, &groupSize);
+    fprintf(stderr, "DEBUG groupData=%p size=%u\n", (void*)groupData, groupSize);
     if (!groupData || groupSize < 6) return {};
     uint16_t count = *(const uint16_t*)(groupData + 4);
     if (count == 0) return {};
-    const uint8_t* entry = groupData + 6;
+    // Pick the largest icon entry.
+    const uint8_t* best = groupData + 6;
+    int bestSize = 0;
+    for (int i = 0; i < count; ++i) {
+        const uint8_t* e = groupData + 6 + i * 14;
+        int w = e[0] == 0 ? 256 : e[0];
+        int h = e[1] == 0 ? 256 : e[1];
+        int sz = w * h;
+        if (sz > bestSize) { bestSize = sz; best = e; }
+    }
+    const uint8_t* entry = best;
     uint16_t nID = *(const uint16_t*)(entry + 12);
     uint32_t iconSize = 0;
     const uint8_t* iconData = w2xResFindById(base, (void*)3, nID, &iconSize);
+    fprintf(stderr, "DEBUG nID=%u iconData=%p size=%u\n", nID, (void*)iconData, iconSize);
     if (!iconData || iconSize == 0) return {};
     QByteArray ico;
     QDataStream ds(&ico, QIODevice::WriteOnly);
@@ -238,7 +256,8 @@ static QIcon w2xExtractExeIcon() {
     ds << w << h << colors << reserved << planes << bitCount << bytesInRes << offset;
     ico.append(reinterpret_cast<const char*>(iconData), (int)iconSize);
     QPixmap pm;
-    if (!pm.loadFromData(ico, "ICO")) return {};
+    fprintf(stderr, "DEBUG ico size=%d load=%d\n", ico.size(), pm.loadFromData(ico, "ICO"));
+    if (pm.isNull()) return {};
     return QIcon(pm);
 }
 
@@ -249,8 +268,25 @@ void ensureGuiApp() {
     static char arg0[] = "win32toposix-gui";
     static char* argv[] = { arg0, nullptr };
     new QApplication(argc, argv);
+
+    // Derive a stable application name from the running PE's command line.
+    QString appName = QStringLiteral("win32toposix-gui");
+    QString appPath;
+    {
+        QStringList toks = QProcess::splitCommand(QString::fromUtf16(GetCommandLineW()));
+        if (!toks.isEmpty()) appPath = toks.first();
+    }
+    if (!appPath.isEmpty()) {
+        QFileInfo fi(appPath);
+        if (!fi.baseName().isEmpty()) appName = fi.baseName();
+    }
+    QApplication::setApplicationName(appName);
+    QApplication::setDesktopFileName(appName);
+
     QIcon icon = w2xExtractExeIcon();
-    if (!icon.isNull()) QApplication::setWindowIcon(icon);
+    if (!icon.isNull()) {
+        QApplication::setWindowIcon(icon);
+    }
 }
 
 // QWidget-backed Win32 window. Software presentation (GDI SetDIBitsToDevice /
