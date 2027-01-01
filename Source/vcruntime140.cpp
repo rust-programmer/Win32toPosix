@@ -1,6 +1,7 @@
 #include "windows.h"
 
 #include <cstdio>
+#include "runtime/pe_dll.hh"
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -32,6 +33,9 @@ struct __type_info_node {
 
 extern "C" {
 
+extern "C" uintptr_t g_cxxThrowRip = 0;
+extern "C" uintptr_t g_cxxThrowRsp = 0;
+
 void _CxxThrowException(void* pExceptionObject, void* pThrowInfo) {
     g_currentException = pExceptionObject;
 
@@ -47,6 +51,25 @@ void _CxxThrowException(void* pExceptionObject, void* pThrowInfo) {
         g_currentExceptionContext = &g_currentExceptionContextObj;
     } else {
         g_currentExceptionContext = nullptr;
+    }
+
+    // Recover the PE throw site from the thunk frame.
+    {
+        void* rbp;
+        __asm__ volatile("movq %%rbp, %0" : "=r"(rbp));
+        g_cxxThrowRip = 0;
+        g_cxxThrowRsp = 0;
+        if (rbp && *(void**)rbp) {
+            void* thunkRbp = *(void**)rbp;
+            uintptr_t cand = *(uintptr_t*)((char*)thunkRbp + 8);
+            typedef const void* (*LookupFn)(uintptr_t, uintptr_t*);
+            static LookupFn lookup = (LookupFn)dlsym(RTLD_DEFAULT, "w2xLookupFunctionEntry");
+            uintptr_t base = 0;
+            if (lookup && lookup(cand, &base)) {
+                g_cxxThrowRip = cand;
+                g_cxxThrowRsp = (uintptr_t)thunkRbp + 0x10;
+            }
+        }
     }
 
     // Raise the C++ exception as a Win32 software exception (0xE06D7363) with

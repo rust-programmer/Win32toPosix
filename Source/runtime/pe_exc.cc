@@ -19,6 +19,7 @@
 #include <mutex>
 #include <vector>
 #include <unistd.h>
+#include <cstdlib>
 
 #include <ucontext.h>
 
@@ -210,6 +211,17 @@ bool w2xVirtualUnwind(void* context, uintptr_t* estabPtr,
     const UNWIND_INFO* info =
         primaryUnwindInfo(base, reinterpret_cast<const UNWIND_INFO*>(base + rf->UnwindData));
 
+    // Establisher frame: the function's stack frame base (RSP after the
+    // prologue, or the frame register minus its offset). Wine sets this
+    // before applying the prologue unwind codes.
+    uintptr_t estab;
+    if (info->FrameRegister) {
+        estab = regAddr(*ctx, info->FrameRegister) -
+                (uintptr_t)(info->FrameOffset) * 16;
+    } else {
+        estab = ctx->Rsp;
+    }
+
     // Where are we inside the function?
     uint32_t cur = (uint32_t)(ctx->Rip - base - rf->BeginAddress);
 
@@ -313,14 +325,6 @@ bool w2xVirtualUnwind(void* context, uintptr_t* estabPtr,
         }
     }
 
-    // Establisher frame: the frame pointer's stable value, or Rsp.
-    uintptr_t estab;
-    if (info->FrameRegister) {
-        estab = regAddr(*ctx, info->FrameRegister);
-    } else {
-        estab = ctx->Rsp;
-    }
-
     // Recover the caller.
     uintptr_t ret = *reinterpret_cast<uintptr_t*>(ctx->Rsp);
     ctx->Rsp += 8;
@@ -337,9 +341,9 @@ bool w2xVirtualUnwind(void* context, uintptr_t* estabPtr,
         std::memcpy(&hrva, lp, 4);
         h = reinterpret_cast<void*>(base + hrva);
         if (info->Flags & UNW_FLAG_EHANDLER) {
-            uint32_t drva = 0;
-            std::memcpy(&drva, lp + 1, 4);
-            hd = drva ? reinterpret_cast<void*>(base + drva) : nullptr;
+            // HandlerData is the address of the exception data that follows
+            // the handler RVA in the UNWIND_INFO (inline in .xdata).
+            hd = reinterpret_cast<void*>(const_cast<uint32_t*>(lp + 1));
         }
     }
 
@@ -368,10 +372,10 @@ long w2xDispatchFunctionBased(void* exceptionRecord, void* contextRecord) {
         void* handler = nullptr;
         void* hdata = nullptr;
         uintptr_t fbase = 0;
-        if (!w2xVirtualUnwind(&work, &estab, &handler, &hdata, &fbase)) break;
+        int _ur = w2xVirtualUnwind(&work, &estab, &handler, &hdata, &fbase);
+        if (!_ur) break;
 
         if (handler) {
-            fflush(stderr);
             DISPATCHER_CONTEXT dc;
             std::memset(&dc, 0, sizeof(dc));
             dc.ControlPc = frameCtx.Rip;
@@ -397,10 +401,23 @@ long w2xDispatchFunctionBased(void* exceptionRecord, void* contextRecord) {
                 r = fn(rec, estab, &frameCtx, &dc);
             }
 
-            if (r == EXCEPTION_EXECUTE_HANDLER || r == EXCEPTION_CONTINUE_EXECUTION) {
+            bool native = peDllIsNativeAddress(handler);
+            bool handled;
+            if (native) {
+                // Native Windows language handlers return EXCEPTION_DISPOSITION:
+                // 0 = ContinueExecution, 1 = ContinueSearch, 2 = Nested, 3 = CollidedUnwind.
+                // A handler implemented by our .so and reached through a native
+                // wrapper communicates "handled" by setting dc.TargetIp.
+                if (dc.TargetIp) handled = true;
+                else if (r == 0) handled = true;
+                else handled = false;
+            } else {
+                handled = (r == EXCEPTION_EXECUTE_HANDLER || r == EXCEPTION_CONTINUE_EXECUTION);
+            }
+            if (handled) {
                 if (dc.TargetIp) frameCtx.Rip = dc.TargetIp;
                 *ctx = frameCtx;
-                return r;
+                return EXCEPTION_CONTINUE_EXECUTION;
             }
         }
         // handler CONTINUE_SEARCH (or none): walk to the caller (work already

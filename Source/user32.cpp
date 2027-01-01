@@ -293,6 +293,12 @@ WNDPROC w2xWndProcFor(QWidget* w) {
 // called from SysV-ABI C++ code.  Cached per pointer.
 WNDPROC w2xWrapWinProc(void* proc) {
     if (!proc) return nullptr;
+    // A callback inside a mapped Windows PE image speaks the Win64 ABI and
+    // needs the SysV->Win64 thunk.  A callback in a native ELF process (our
+    // examples and desktop apps) already uses the SysV ABI: call it directly.
+    if (!w2x::peDllIsNativeAddress(proc)) {
+        return reinterpret_cast<WNDPROC>(proc);
+    }
     static std::mutex mtx;
     static std::unordered_map<void*, WNDPROC> cache;
     std::lock_guard<std::mutex> lock(mtx);
@@ -571,6 +577,8 @@ void W2xWindow::mouseDoubleClickEvent(QMouseEvent* e) {
     LPARAM lp = w2xPointLParam(p);
     if (msg && w2xMouseHookHit(msg, wp, lp)) { e->accept(); return; }
     if (msg) w2xDeliverMessage(this, msg, wp, lp);
+    if (e->button() == Qt::LeftButton)
+        w2xDeliverMessage(this, 0x0203 /* WM_LBUTTONDBLCLK */, wp, lp);
     e->accept();
 }
 
@@ -925,11 +933,9 @@ BOOL WINAPI EndPaint(HWND hWnd, const PAINTSTRUCT *lpPaint) {
     GdiDc* dc = w2xGdiDc(lpPaint->hdc);
 
     if (dc && dc->ownerWidget && dc->image) {
-        QPainter widgetPainter(dc->ownerWidget);
-        if (widgetPainter.isActive()) {
-            widgetPainter.drawImage(0, 0, *dc->image);
-            widgetPainter.end();
-        }
+        // Present through the widget's paintEvent backing image. Painting a
+        // QWidget directly fails on some platform plugins and inside paintEvent.
+        w2xPresentWidgetImageImpl(dc->ownerWidget, *dc->image);
         if (dc->ownsImage) delete dc->image;
         delete dc;
         return TRUE;
@@ -1077,9 +1083,7 @@ void* CreateWindowExW(
             if (cit != g_classes.end()) wndProc = cit->second.lpfnWndProc;
         }
         if (wndProc) {
-            std::string _err;
-            callable = reinterpret_cast<WNDPROC>(w2x::peDllWrapWin64Function(reinterpret_cast<void*>(wndProc), _err));
-            if (!callable) callable = wndProc;
+            callable = w2xWrapWinProc(reinterpret_cast<void*>(wndProc));
         }
     }
     if (callable) {
@@ -1548,7 +1552,15 @@ LRESULT SendMessageW(void* hWnd, unsigned int Msg, WPARAM wParam, LPARAM lParam)
             break;
     }
 
-    return 0;
+    // Any message not handled above goes to the window procedure, as on
+    // Windows, with DefWindowProc as the fallback.
+    QWidget* w = w2xWidget(hWnd);
+    WNDPROC proc = w ? w2xWndProcFor(w) : nullptr;
+    if (proc) {
+        WNDPROC callable = w2xWrapWinProc(reinterpret_cast<void*>(proc));
+        if (callable) return callable(hWnd, Msg, wParam, lParam);
+    }
+    return DefWindowProcW(hWnd, Msg, wParam, lParam);
 }
 
 // ---------------------------------------------------------------------------

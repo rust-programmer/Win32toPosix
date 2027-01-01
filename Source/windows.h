@@ -3488,7 +3488,7 @@ void  _invalid_parameter(const WCHAR* expression, const WCHAR* function,
                          const WCHAR* file, unsigned int line, uintptr_t reserved);
 
 // C++ exception frame handlers (VCRUNTIME140_1.dll)
-int __CxxFrameHandler4(void* exceptionRecord, void* dispatcherContext);
+int __CxxFrameHandler4(void* exceptionRecord, unsigned long long frame, void* context, void* dispatcherContext);
 void __NLG_Dispatch2(void* dispatchInfo);
 void __NLG_Return2(void);
 int __CxxFrameHandler(void* exceptionRecord, void* registrationRecord,
@@ -3994,6 +3994,7 @@ typedef struct _BLENDFUNCTION {
 extern "C" {
 #endif
 
+BOOL GetMessageW(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax);
 BOOL TranslateMessage(const MSG* lpMsg);
 LRESULT DispatchMessageW(const MSG* lpMsg);
 BOOL RegisterHotKey(HWND hWnd, int id, UINT fsModifiers, UINT vk);
@@ -4913,4 +4914,81 @@ DWORD OpenEncryptedFileRawW(LPCWSTR lpFileName, ULONG ulFlags, void** pvContext)
 
 #ifdef __cplusplus
 }
+#endif
+
+// --- desktop / window-painting constants used by Win32 GUI apps -------------
+#ifndef CALLBACK
+#define CALLBACK
+#endif
+#ifndef WM_ERASEBKGND
+#define WM_ERASEBKGND 0x0014
+#endif
+#ifndef WM_KEYUP
+#define WM_KEYUP 0x0101
+#endif
+#ifndef WM_MOUSEMOVE
+#define WM_MOUSEMOVE 0x0200
+#endif
+#ifndef WM_LBUTTONDOWN
+#define WM_LBUTTONDOWN 0x0201
+#endif
+#ifndef WM_LBUTTONUP
+#define WM_LBUTTONUP 0x0202
+#endif
+#ifndef WM_LBUTTONDBLCLK
+#define WM_LBUTTONDBLCLK 0x0203
+#endif
+#ifndef WM_RBUTTONDOWN
+#define WM_RBUTTONDOWN 0x0204
+#endif
+#ifndef WM_RBUTTONUP
+#define WM_RBUTTONUP 0x0205
+#endif
+#ifndef WM_MOUSEWHEEL
+#define WM_MOUSEWHEEL 0x020A
+#endif
+#ifndef MK_LBUTTON
+#define MK_LBUTTON 0x0001
+#endif
+#ifndef MK_RBUTTON
+#define MK_RBUTTON 0x0002
+#endif
+#ifndef MK_SHIFT
+#define MK_SHIFT 0x0004
+#endif
+#ifndef MK_CONTROL
+#define MK_CONTROL 0x0008
+#endif
+#ifndef WS_OVERLAPPED
+#define WS_OVERLAPPED 0x00000000L
+#endif
+#ifndef WS_OVERLAPPEDWINDOW
+#define WS_OVERLAPPEDWINDOW (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+#endif
+#ifndef WS_BORDER
+#define WS_BORDER 0x00800000L
+#endif
+#ifndef DT_END_ELLIPSIS
+#define DT_END_ELLIPSIS 0x00008000
+#endif
+#ifndef DT_NOPREFIX
+#define DT_NOPREFIX 0x00000800
+#endif
+#ifndef COLOR_SCROLLBAR
+#define COLOR_SCROLLBAR 0
+#define COLOR_BACKGROUND 1
+#define COLOR_ACTIVECAPTION 2
+#define COLOR_INACTIVECAPTION 3
+#define COLOR_MENU 4
+#define COLOR_WINDOW 5
+#define COLOR_WINDOWFRAME 6
+#define COLOR_MENUTEXT 7
+#define COLOR_WINDOWTEXT 8
+#define COLOR_CAPTIONTEXT 9
+#define COLOR_HIGHLIGHT 13
+#define COLOR_HIGHLIGHTTEXT 14
+#define COLOR_BTNFACE 15
+#define COLOR_BTNSHADOW 16
+#define COLOR_GRAYTEXT 17
+#define COLOR_BTNTEXT 18
 #endif

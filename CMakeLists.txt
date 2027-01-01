@@ -232,6 +232,18 @@ if(WIN32TOPOSIX_BUILD_EXAMPLES)
 endif()
 
 # ---------------------------------------------------------------------------
+# DesktopMode: a minimal explorer.exe file manager / desktop shell.
+# ---------------------------------------------------------------------------
+add_executable(Explorer Source/DesktopMode/explorer.cpp)
+target_compile_features(Explorer PRIVATE cxx_std_17)
+target_link_libraries(Explorer PRIVATE win32toposix Qt6::Core Qt6::Gui Qt6::Widgets)
+set_target_properties(Explorer PROPERTIES
+    OUTPUT_NAME "explorer.exe"
+    BUILD_RPATH   "$ORIGIN"
+    INSTALL_RPATH "$ORIGIN"
+)
+
+# ---------------------------------------------------------------------------
 # Installation
 # ---------------------------------------------------------------------------
 install(TARGETS
@@ -240,6 +252,6 @@ install(TARGETS
         msvcp140 vcruntime140 vcruntime140_1 gdiplus bcrypt ws2_32 ntdll windowscodecs dxgi d3d11 dwmapi dcomp combase shcore opengl32 winmm win32toposix userenv
     LIBRARY DESTINATION lib
 )
-install(TARGETS win32toposix-run RUNTIME DESTINATION bin)
+install(TARGETS win32toposix-run Explorer RUNTIME DESTINATION bin)
 install(FILES Source/windows.h DESTINATION include/Win32toPosix)
 install(FILES Source/wrl.h DESTINATION include/Win32toPosix)

@@ -156,6 +156,7 @@ struct Options {
     std::string program;
     std::vector<std::string> appArgs;
     bool listDlls = false;
+    bool desktopMode = false;
     bool verbose = false;
     bool noRun = false;
     bool help = false;
@@ -178,6 +179,7 @@ void printUsage(FILE* out, const char* prog) {
         "      --list-dlls           also print every imported DLL name\n"
         "      --verbose             print extra resolution detail\n"
         "      --no-run              validate imports without executing the image\n"
+        "      --desktop-mode        launch the bundled explorer.exe desktop shell\n"
         "  -h, --help                show this help\n"
         "\n"
         "Environment:\n"
@@ -208,6 +210,8 @@ bool parseArgs(int argc, char** argv, Options& opts) {
             opts.verbose = true;
         } else if (a == "--no-run") {
             opts.noRun = true;
+        } else if (a == "--desktop-mode") {
+            opts.desktopMode = true;
         } else if (a.size() && a[0] == '-') {
             { std::string msg = std::string("[ERROR] unknown option '") + a + "'"; win32toposix_warning(msg.c_str()); }
             return false;
@@ -217,7 +221,7 @@ bool parseArgs(int argc, char** argv, Options& opts) {
             break;
         }
     }
-    if (opts.program.empty() && opts.manifests.empty()) {
+    if (opts.program.empty() && opts.manifests.empty() && !opts.desktopMode) {
         { std::string msg = std::string("[ERROR] no program or manifest given"); win32toposix_warning(msg.c_str()); }
         return false;
     }
@@ -1174,6 +1178,42 @@ bool parseManifest(const std::string& path, std::vector<w2x::ImportedModule>& ou
     return true;
 }
 
+std::string findExplorerExe(const Options& opts, const char* argv0) {
+    std::vector<std::string> dirs;
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n > 0) {
+        buf[n] = 0;
+        std::string exe(buf);
+        size_t slash = exe.find_last_of('/');
+        if (slash != std::string::npos) dirs.push_back(exe.substr(0, slash));
+    }
+    if (argv0) {
+        std::string a(argv0);
+        size_t slash = a.find_last_of('/');
+        if (slash != std::string::npos) dirs.push_back(a.substr(0, slash));
+    }
+    for (const auto& d : opts.libDirs) dirs.push_back(d);
+    if (const char* env = getenv("WIN32TOPOSIX_LIBDIR")) {
+        std::string e(env);
+        size_t start = 0;
+        while (start <= e.size()) {
+            size_t colon = e.find(':', start);
+            std::string part = e.substr(start, colon == std::string::npos ? std::string::npos : colon - start);
+            if (!part.empty()) dirs.push_back(part);
+            if (colon == std::string::npos) break;
+            start = colon + 1;
+        }
+    }
+    for (const auto& d : dirs) {
+        std::string cand = d + "/explorer.exe";
+        if (access(cand.c_str(), X_OK) == 0) return cand;
+        cand = d + "/win32toposix/explorer.exe";
+        if (access(cand.c_str(), X_OK) == 0) return cand;
+    }
+    return std::string();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1185,6 +1225,16 @@ int main(int argc, char** argv) {
     if (opts.help) {
         printUsage(stdout, argc > 0 ? argv[0] : "win32toposix-run");
         return 0;
+    }
+
+    if (opts.desktopMode && opts.program.empty()) {
+        std::string explorer = findExplorerExe(opts, argc > 0 ? argv[0] : nullptr);
+        if (explorer.empty()) {
+            win32toposix_warning("[ERROR] --desktop-mode: cannot find explorer.exe");
+            return 2;
+        }
+        opts.program = explorer;
+        opts.appArgs.push_back("--desktop");
     }
 
     std::vector<std::string> searchDirs = buildSearchDirs(opts, argc > 0 ? argv[0] : nullptr,
@@ -1331,6 +1381,13 @@ int main(int argc, char** argv) {
             RunCtx rc{&data, &info, opts.program, opts.appArgs};
             pthread_t tid;
             auto runner = [](void* p) -> void* {
+                // Windows zero-initialises committed thread stack pages; mimic
+                // that so uninitialized locals in PE code read as zero.
+                // Windows zero-initialises committed thread stack pages; mimic
+                // that so uninitialized locals in PE code read as zero.
+                void* zeroStack = __builtin_alloca(8 * 1024 * 1024);
+                std::memset(zeroStack, 0, 8 * 1024 * 1024);
+                (void)zeroStack;
                 RunCtx* c = (RunCtx*)p;
                 void* (*tebInstall)(void) = reinterpret_cast<void* (*)(void)>(dlsym(RTLD_DEFAULT, "peDllInstallTeb"));
                 if (tebInstall) tebInstall();

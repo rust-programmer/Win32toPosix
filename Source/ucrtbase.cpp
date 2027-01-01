@@ -692,11 +692,13 @@ char** _get_initial_narrow_environment(void) {
     return environ;
 }
 
+FILE* w2x_last_stream_file = nullptr;
 int _get_stream_buffer_pointers(FILE* stream, char** base, char** ptr, size_t* count) {
-    if (base) *base = nullptr;
-    if (ptr) *ptr = nullptr;
-    if (count) *count = 0;
-    (void)stream;
+    static thread_local char buf[8192];
+    if (base) *base = buf;
+    if (ptr) *ptr = buf;
+    if (count) *count = sizeof(buf);
+    w2x_last_stream_file = stream;
     return 0;
 }
 
@@ -1749,6 +1751,12 @@ int _callnewh(size_t size) {
 void __setusermatherr(_UserMathErrorFunctionPointer pf) {
     static _UserMathErrorFunctionPointer g_userMatherr = nullptr;
     g_userMatherr = pf;
+}
+
+extern "C" void exit(int code) {
+    _cexit();
+    std::fflush(nullptr);
+    _exit(code);
 }
 
 } // extern "C"

@@ -2082,6 +2082,11 @@ unsigned char CreateSymbolicLinkW(
 // Directory search (FindFirstFile / FindNextFile / FindClose)
 // ---------------------------------------------------------------------------
 
+static FILETIME unixTimeToFileTime(time_t sec, long nsec);
+static void fillFileTimesFromStat(const struct stat& st, FILETIME* creation,
+                                  FILETIME* access, FILETIME* write);
+static DWORD attributesFromStat(const struct stat& st);
+
 int FindNextFileW(HANDLE hFindFile, WIN32_FIND_DATAW* lpFindFileData) {
     if (!hFindFile || hFindFile == (void*)-1 || !lpFindFileData) {
         return 0;
@@ -2112,7 +2117,16 @@ int FindNextFileW(HANDLE hFindFile, WIN32_FIND_DATAW* lpFindFileData) {
 
     lpFindFileData->cAlternateFileName[0] = 0;
 
-    if (entry->d_type == DT_DIR) {
+    struct stat st;
+    if (fstatat(dirfd(dirStream), entry->d_name, &st, 0) == 0) {
+        lpFindFileData->dwFileAttributes = attributesFromStat(st);
+        fillFileTimesFromStat(st, &lpFindFileData->ftCreationTime,
+                              &lpFindFileData->ftLastAccessTime,
+                              &lpFindFileData->ftLastWriteTime);
+        uint64_t size = (uint64_t)st.st_size;
+        lpFindFileData->nFileSizeHigh = (DWORD)(size >> 32);
+        lpFindFileData->nFileSizeLow = (DWORD)(size & 0xffffffffu);
+    } else if (entry->d_type == DT_DIR) {
         lpFindFileData->dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
     } else {
         lpFindFileData->dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
@@ -2907,6 +2921,8 @@ static void reportUnhandledException(PCONTEXT context, uintptr_t address,
     }
 }
 
+static uintptr_t* w2x_g_cxxThrowRip() { void* p=dlsym(RTLD_DEFAULT,"g_cxxThrowRip"); return p? (uintptr_t*)p : nullptr; }
+static uintptr_t* w2x_g_cxxThrowRsp() { void* p=dlsym(RTLD_DEFAULT,"g_cxxThrowRsp"); return p? (uintptr_t*)p : nullptr; }
 void RaiseException(unsigned int dwExceptionCode, unsigned int dwExceptionFlags,
                     unsigned int nNumberOfArguments,
                     const unsigned long long* lpArguments) {
@@ -2923,16 +2939,32 @@ void RaiseException(unsigned int dwExceptionCode, unsigned int dwExceptionFlags,
 
     CONTEXT context;
     captureContext(&context);
+    uintptr_t* _rip = w2x_g_cxxThrowRip(); uintptr_t* _rsp = w2x_g_cxxThrowRsp();
+    if (dwExceptionCode == 0xe06d7363u && _rip && *_rip) {
+        context.Rip = *_rip;
+        context.Rsp = _rsp ? *_rsp : context.Rsp;
+        record.ExceptionAddress = reinterpret_cast<void*>(*_rip);
+    }
+
 
     // If RaiseException was called from Win64 code through our Win64->SysV
     // import thunk, the captured return address points into the thunk, not
     // into the Windows function that called it.  SEH lookup needs the real
     // caller context, so recover the Win64 caller frame from the thunk frame
     // (push rbp; mov rbp,rsp; ... call target).
-    {
+    if (dwExceptionCode != 0xe06d7363u) {
         uintptr_t retAddr = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-        if (w2x::peDllIsWin64ToSysvThunk(reinterpret_cast<void*>(retAddr)) &&
-            context.Rbp != 0) {
+        bool doRecover = (context.Rbp != 0);
+        if (doRecover) {
+            uintptr_t trbp = *reinterpret_cast<uintptr_t*>(context.Rbp);
+            if (trbp == 0) doRecover = false;
+            else {
+                uintptr_t newRip = *reinterpret_cast<uintptr_t*>(trbp + 8);
+                // validate newRip is in the PE image (approx: not in our .so)
+                doRecover = true;
+            }
+        }
+        if (doRecover && context.Rbp != 0) {
             uintptr_t thunkRbp = *reinterpret_cast<uintptr_t*>(context.Rbp);
             if (thunkRbp != 0) {
                 context.Rip = *reinterpret_cast<uintptr_t*>(thunkRbp + 8);
@@ -4786,14 +4818,55 @@ PVOID RtlVirtualUnwind(DWORD HandlerType, DWORD64 ImageBase, DWORD64 ControlPc,
 
 void RtlUnwindEx(PVOID TargetFrame, PVOID TargetIp, PEXCEPTION_RECORD ExceptionRecord,
                  PVOID ReturnValue, PCONTEXT ContextRecord, PVOID HistoryTable) {
-    (void)TargetFrame;
-    (void)TargetIp;
-    (void)ExceptionRecord;
-    (void)ReturnValue;
-    (void)ContextRecord;
     (void)HistoryTable;
-    // Full SEH unwinding is driven through w2xDispatchFunctionBased() by the
-    // runtime; a direct RtlUnwindEx call cannot be emulated safely here.
+    if (!ContextRecord) return;
+    CONTEXT ctx = *ContextRecord;
+    for (int i = 0; i < 64; ++i) {
+        uintptr_t base = 0;
+        const void* rf = w2x::w2xLookupFunctionEntry(ctx.Rip, &base);
+        if (!rf || !base) break;
+        CONTEXT frameCtx = ctx;
+        uintptr_t estab = 0;
+        void* handler = nullptr;
+        void* hdata = nullptr;
+        uintptr_t fbase = 0;
+        if (!w2x::w2xVirtualUnwind(&ctx, &estab, &handler, &hdata, &fbase)) break;
+        if (estab == (uintptr_t)TargetFrame) {
+            if (TargetIp) ctx.Rip = (uintptr_t)TargetIp;
+            if (ExceptionRecord) {
+                // mark unwinding
+                ExceptionRecord->ExceptionFlags |= 0x02; // EXCEPTION_UNWINDING
+            }
+            *ContextRecord = ctx;
+            return;
+        }
+        if (handler) {
+            // call handler with EXCEPTION_UNWINDING
+            DISPATCHER_CONTEXT dc;
+            memset(&dc, 0, sizeof(dc));
+            dc.ControlPc = frameCtx.Rip;
+            dc.ImageBase = fbase;
+            dc.FunctionEntry = const_cast<PRUNTIME_FUNCTION>(static_cast<const RUNTIME_FUNCTION*>(rf));
+            dc.EstablisherFrame = estab;
+            dc.TargetIp = 0;
+            dc.ContextRecord = &frameCtx;
+            dc.LanguageHandler = handler;
+            dc.HandlerData = hdata;
+            if (ExceptionRecord) ExceptionRecord->ExceptionFlags |= 0x02;
+            typedef long (*SehFn)(EXCEPTION_RECORD*, uint64_t, CONTEXT*, DISPATCHER_CONTEXT*);
+            if (w2x::peDllIsNativeAddress(handler)) {
+                std::string err;
+                typedef long (*NFn)(void*, void*, void*, void*);
+                NFn fn = (NFn)w2x::peDllWrapWin64Function(handler, err);
+                if (fn) fn(ExceptionRecord, (void*)estab, &frameCtx, &dc);
+            } else {
+                SehFn fn = (SehFn)handler;
+                fn(ExceptionRecord, estab, &frameCtx, &dc);
+            }
+        }
+        if (ctx.Rip == frameCtx.Rip) break;
+    }
+    *ContextRecord = ctx;
 }
 
 PVOID EncodePointer(PVOID Ptr) {

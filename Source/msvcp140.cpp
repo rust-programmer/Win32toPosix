@@ -3,10 +3,14 @@
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
+#include <unistd.h>
+#include <dlfcn.h>
 #include <exception>
 #include <pthread.h>
 #include <time.h>
 #include <string>
+#include <unordered_map>
+#include <mutex>
 #include <cwchar>
 
 // MSVCP140.dll - a functional port of the C++ standard library runtime that
@@ -45,6 +49,30 @@ struct MsBuf {
     unsigned char* pnext()  { return static_cast<unsigned char*>(pptr); }
     unsigned char* pend()   { return static_cast<unsigned char*>(epptr); }
 };
+
+struct FileBufExtra {
+    std::FILE* filePtr = nullptr;
+    void* buffer = nullptr;
+    size_t bufSize = 0;
+};
+
+static std::mutex g_extras_mtx;
+static std::unordered_map<void*, FileBufExtra>& g_extras_map() {
+    static std::unordered_map<void*, FileBufExtra> m;
+    return m;
+}
+
+static FileBufExtra& extrasFor(void* b) {
+    std::lock_guard<std::mutex> lk(g_extras_mtx);
+    return g_extras_map()[b];
+}
+static void eraseExtras(void* b) {
+    std::lock_guard<std::mutex> lk(g_extras_mtx);
+    g_extras_map().erase(b);
+}
+
+static MsBuf* w2x_cerr_sb_ptr = nullptr;
+
 
 constexpr unsigned short kEofW = 0xFFFF;
 constexpr int kEofC = -1;
@@ -94,8 +122,11 @@ long long pPos(MsBuf* b) {
 }
 
 void resetBuf(MsBuf* b) {
+    if (b) {
+        eraseExtras(b);
+    }
     std::memset(b, 0, sizeof(MsBuf));
-    b->vftable = nullptr;
+    if (b) b->vftable = nullptr;
 }
 
 // Compute an absolute element position for seekoff() and seekpos().
@@ -299,7 +330,7 @@ int w2x_mscp_sync_w(void* self) {
 
 void w2x_mscp_imbue_w(void* self, const void* locale) {
     MsBuf* b = static_cast<MsBuf*>(self);
-    if (b) b->localeSlot = const_cast<void*>(locale);
+    (void)b; (void)locale;
 }
 
 // ---------------------------------------------------------------------------
@@ -344,8 +375,20 @@ void* w2x_mscp_sdel_c(void* self, unsigned int flags) {
 
 int w2x_mscp_underflow_c(void* self) {
     MsBuf* b = static_cast<MsBuf*>(self);
-    if (!b || !b->gptr || !b->egptr || b->gptr == b->egptr) return kEofC;
-    return *static_cast<const unsigned char*>(b->gptr);
+    if (!b) return kEofC;
+    FileBufExtra& ex = extrasFor(b);
+    if (!ex.filePtr) return kEofC;
+    if (!ex.buffer) {
+        ex.bufSize = ex.bufSize ? ex.bufSize : 8192;
+        ex.buffer = std::malloc(ex.bufSize);
+        if (!ex.buffer) return kEofC;
+    }
+    size_t n = std::fread(ex.buffer, 1, ex.bufSize, ex.filePtr);
+    if (n == 0) return kEofC;
+    b->eback = ex.buffer;
+    b->gptr = static_cast<unsigned char*>(ex.buffer) + 1;
+    b->egptr = static_cast<unsigned char*>(ex.buffer) + n;
+    return *static_cast<unsigned char*>(ex.buffer);
 }
 
 int w2x_mscp_uflow_c(void* self) {
@@ -358,10 +401,22 @@ int w2x_mscp_uflow_c(void* self) {
 
 int w2x_mscp_overflow_c(void* self, int ch) {
     MsBuf* b = static_cast<MsBuf*>(self);
-    if (!b || !b->pptr || !b->epptr || b->pptr == b->epptr) return kEofC;
-    *static_cast<unsigned char*>(b->pptr) = (unsigned char)ch;
-    b->pptr = static_cast<unsigned char*>(b->pptr) + 1;
-    return ch;
+    if (!b) return kEofC;
+    FileBufExtra& ex = extrasFor(b);
+    if (ex.filePtr && b->pbase && b->pptr && b->pptr > b->pbase) {
+        std::fwrite(b->pbase, 1, (size_t)((char*)b->pptr - (char*)b->pbase), ex.filePtr);
+        std::fflush(ex.filePtr);
+        b->pptr = b->pbase;
+    }
+    if (b->pptr && b->epptr && b->pptr != b->epptr) {
+        *static_cast<unsigned char*>(b->pptr) = (unsigned char)ch;
+        b->pptr = static_cast<unsigned char*>(b->pptr) + 1;
+        return ch;
+    }
+    if (ex.filePtr) {
+        if (std::fputc(ch, ex.filePtr) != EOF) { std::fflush(ex.filePtr); return ch; }
+    }
+    return kEofC;
 }
 
 int w2x_mscp_pbackfail_c(void* self, int ch) {
@@ -436,13 +491,22 @@ void* w2x_mscp_setbuf_c(void* self, void* buffer, long long count) {
 }
 
 int w2x_mscp_sync_c(void* self) {
-    (void)self;
+    MsBuf* b = static_cast<MsBuf*>(self);
+    if (!b || !b->pbase || !b->pptr) return 0;
+    size_t n = (size_t)((char*)b->pptr - (char*)b->pbase);
+    if (n > 0) {
+        FileBufExtra& ex = extrasFor(b);
+        std::FILE* f = ex.filePtr ? ex.filePtr : ((self == w2x_cerr_sb_ptr) ? stderr : stdout);
+        std::fwrite(b->pbase, 1, n, f);
+        std::fflush(f);
+        b->pptr = b->pbase;
+    }
     return 0;
 }
 
 void w2x_mscp_imbue_c(void* self, const void* locale) {
     MsBuf* b = static_cast<MsBuf*>(self);
-    if (b) b->localeSlot = const_cast<void*>(locale);
+    (void)b; (void)locale;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,17 +587,47 @@ void* w2x_ims_gndec_c(void* self) {
     return b->gptr;
 }
 void w2x_ims_sb_init_c(void* self) {
+    std::memset(self, 0, 0x100);
     MsBuf* b = static_cast<MsBuf*>(self);
     b->eback = b->gptr = b->egptr = nullptr;
     b->pbase = b->pptr = b->epptr = nullptr;
 }
-void w2x_ims_init_c(void* a, void* b, void* c, void* d, void* e, void* f) {
-    (void)a;(void)b;(void)c;(void)d;(void)e;(void)f;
+static FILE* w2x_get_last_stream_file() {
+    void* p = dlsym(RTLD_DEFAULT, "w2x_last_stream_file");
+    if (p) return *reinterpret_cast<FILE**>(p);
+    return nullptr;
 }
-void* w2x_ims_getloc_c(void* retSlot, void* self) {
-    (void)self;
-    long long zero = 0;
-    std::memcpy(retSlot, &zero, sizeof(zero));
+void w2x_ims_init_c(void* a, void* b, void* c, void* d, void* e, void* f) {
+    MsBuf* ms = (MsBuf*)a;
+    char* base = (char*)b;
+    char* ptr  = (char*)c;
+    size_t cnt = (size_t)d;
+    if (ms) {
+        FileBufExtra& ex = extrasFor(ms);
+        ex.filePtr = w2x_get_last_stream_file();
+        ex.buffer = base;
+        ex.bufSize = cnt ? cnt : 8192;
+        if (!base) { /* allocate fallback */ }
+        ms->eback = base;
+        ms->gptr  = ptr ? ptr : base;
+        ms->egptr = base ? base + (cnt ? cnt : ex.bufSize) : nullptr;
+        ms->pbase = base;
+        ms->pptr  = ptr ? ptr : base;
+        ms->epptr = base ? base + (cnt ? cnt : ex.bufSize) : nullptr;
+    }
+    (void)e;(void)f;
+}
+static void w2x_codecvt_noop(void*);
+static void* w2x_return_null(void*);
+void* w2x_ims_getloc_c(void* a, void* b) {
+    void* retSlot = b;
+    (void)a;
+    static void* locimp_vt[4] = { (void*)w2x_return_null, (void*)w2x_return_null, (void*)w2x_return_null, (void*)w2x_return_null };
+    static char locimp[64] = {0};
+    static bool inited = false;
+    if (!inited) { *(void**)locimp = locimp_vt; *(size_t*)(locimp + 0x18) = 100; inited = true; }
+    std::memset(retSlot, 0, 16);
+    *(void**)((char*)retSlot + 8) = locimp;
     return retSlot;
 }
 int w2x_ims_sputc_c(void* self, int ch) {
@@ -559,6 +653,7 @@ int w2x_ims_sbumpc_c(void* self) {
 }
 int w2x_ims_sgetc_c(void* self) {
     MsBuf* b = static_cast<MsBuf*>(self);
+
     if (b->gptr && b->egptr && b->gptr != b->egptr) {
         return *static_cast<const unsigned char*>(b->gptr);
     }
@@ -593,7 +688,8 @@ void w2x_ims_ios_dtor_c(void* self) {
     asStream(self)->rdbuf = nullptr;
 }
 void* w2x_ims_ios_rdbuf_c(void* self) {
-    return asStream(self)->rdbuf;
+    void* r = asStream(self)->rdbuf;
+    return r;
 }
 void w2x_ims_ios_setstate_c(void* self, int st, unsigned char mask) {
     MsStream* s = asStream(self);
@@ -608,9 +704,13 @@ unsigned char w2x_ims_ios_fill_c(void* self) {
 }
 void w2x_ims_ostream_ctor_c(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
-    w2x_ims_ios_ctor_c(self);
-    asStream(self)->rdbuf = sb;
-    asStream(self)->sb.vftable = w2x_ostream_vbtable;
+    void* iosSelf = self;
+    if (self && *(void**)self) {
+        int off = *(int*)((char*)*(void**)self + 4);
+        if (off > 0 && off < 0x10000) iosSelf = (char*)self + off;
+    }
+    w2x_ims_ios_ctor_c(iosSelf);
+    asStream(iosSelf)->rdbuf = sb;
 }
 void w2x_ims_ostream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
 void w2x_ims_ostream_osfx_c(void* self) {
@@ -661,8 +761,13 @@ void* w2x_ims_ostream_flush_c(void* self) {
 }
 void w2x_ims_istream_ctor_c(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
-    w2x_ims_ios_ctor_c(self);
-    asStream(self)->rdbuf = sb;
+    void* iosSelf = self;
+    if (self && *(void**)self) {
+        int off = *(int*)((char*)*(void**)self + 4);
+        if (off > 0 && off < 0x10000) iosSelf = (char*)self + off;
+    }
+    w2x_ims_ios_ctor_c(iosSelf);
+    asStream(iosSelf)->rdbuf = sb;
 }
 void w2x_ims_istream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
 
@@ -697,10 +802,18 @@ unsigned char w2x_ims_codecvt_noconv_c(void* self) {
     (void)self;
     return 1;
 }
-unsigned long long w2x_ims_codecvt_getcat_c(void** pfacet, void* loc) {
+static void w2x_codecvt_noop(void* self) { (void)self; }
+static void* w2x_return_null(void* self) { (void)self; return nullptr; }
+unsigned long long w2x_ims_codecvt_getcat_c(void* a, void* b) {
+    void** pfacet = (void**)a;
+    void* loc = b;
     (void)loc;
     static unsigned long long g_id = 0;
-    if (pfacet) *pfacet = nullptr;
+    static void* vt[4] = { (void*)w2x_return_null, (void*)w2x_return_null, (void*)w2x_return_null, (void*)w2x_return_null };
+    static char facet[64] = {0};
+    static bool inited = false;
+    if (!inited) { *(void**)facet = vt; inited = true; }
+    if (pfacet) *pfacet = facet;
     return ++g_id;
 }
 const char* w2x_ims_syserror_map_c(int code) {
@@ -793,6 +906,7 @@ void* w2x_ims_gndec_w(void* self) {
     return b->gptr;
 }
 void w2x_ims_sb_init_w(void* self) {
+    std::memset(self, 0, 0x100);
     MsBuf* b = static_cast<MsBuf*>(self);
     b->eback = b->gptr = b->egptr = nullptr;
     b->pbase = b->pptr = b->epptr = nullptr;
@@ -890,9 +1004,13 @@ unsigned char w2x_ims_ios_bool_w(void* self) {
 
 void w2x_ims_ostream_ctor_w(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
-    w2x_ims_ios_ctor_w(self);
-    asStream(self)->rdbuf = sb;
-    asStream(self)->sb.vftable = w2x_ostream_vbtable;
+    void* iosSelf = self;
+    if (self && *(void**)self) {
+        int off = *(int*)((char*)*(void**)self + 4);
+        if (off > 0 && off < 0x10000) iosSelf = (char*)self + off;
+    }
+    w2x_ims_ios_ctor_w(iosSelf);
+    asStream(iosSelf)->rdbuf = sb;
 }
 void w2x_ims_ostream_dtor_w(void* self) { w2x_ims_ios_dtor_w(self); }
 void w2x_ims_ostream_osfx_w(void* self) {
@@ -1177,6 +1295,11 @@ __attribute__((constructor)) static void w2x_init_std_streams() {
     w2x_ims_ios_ctor_c(&w2x_std_cerr);
     asStream(&w2x_std_cerr)->rdbuf = &w2x_cerr_sb;
     asStream(&w2x_std_cerr)->sb.vftable = w2x_ostream_vbtable;
+    w2x_cerr_sb_ptr = &w2x_cerr_sb;
+    std::atexit([]() {
+        w2x_mscp_sync_c(&w2x_cout_sb);
+        w2x_mscp_sync_c(&w2x_cerr_sb);
+    });
 }
 
 // ---------------------------------------------------------------------------
