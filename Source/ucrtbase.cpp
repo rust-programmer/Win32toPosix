@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/random.h>
 #include <sys/types.h>
 #include <cstdarg>
 #include <cstdio>
@@ -80,6 +81,30 @@ char* _itoa(int value, char* str, int radix) {
     }
 
     return str;
+}
+
+// ---------------------------------------------------------------------------
+// rand_s: cryptographically secure random number (RtlGenRandom equivalent)
+// ---------------------------------------------------------------------------
+
+int rand_s(unsigned int* randomValue) {
+    if (!randomValue) {
+        errno = EINVAL;
+        return EINVAL;
+    }
+    unsigned int value = 0;
+    size_t done = 0;
+    while (done < sizeof(value)) {
+        ssize_t n = ::getrandom(reinterpret_cast<char*>(&value) + done,
+                                sizeof(value) - done, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return errno;
+        }
+        done += static_cast<size_t>(n);
+    }
+    *randomValue = value;
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
