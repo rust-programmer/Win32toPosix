@@ -6,6 +6,7 @@
 
 #include <dlfcn.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -1220,6 +1221,98 @@ bool parseManifest(const std::string& path, std::vector<w2x::ImportedModule>& ou
     return true;
 }
 
+// ---- PE32 -> PE64 conversion helpers -----------------------------------------
+
+static void ensureDirRecursive(const std::string& path) {
+    if (path.empty()) return;
+    std::string cur;
+    size_t start = 0;
+    if (path[0] == '/') { cur = "/"; start = 1; }
+    while (true) {
+        size_t slash = path.find('/', start);
+        std::string part = (slash == std::string::npos)
+                               ? path.substr(start)
+                               : path.substr(start, slash - start);
+        if (!part.empty()) {
+            if (!cur.empty() && cur.back() != '/') cur += "/";
+            cur += part;
+            ::mkdir(cur.c_str(), 0777);
+        }
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+}
+
+static std::string findConverter(const Options& opts, const char* argv0,
+                                 const std::vector<std::string>& searchDirs) {
+    std::vector<std::string> dirs;
+    char buf[4096];
+    ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n > 0) { buf[n] = 0; dirs.push_back(dirName(buf)); }
+    if (argv0) dirs.push_back(dirName(argv0));
+    for (const auto& d : opts.libDirs) dirs.push_back(d);
+    for (const auto& d : searchDirs) dirs.push_back(d);
+    dirs.push_back(".");
+    if (const char* e = std::getenv("WIN32TOPOSIX_CONVERTER")) {
+        if (::access(e, F_OK) == 0) return e;
+    }
+    for (const auto& d : dirs) {
+        std::string c = d + "/pe32to64.py";
+        if (::access(c.c_str(), F_OK) == 0) return c;
+    }
+    return "";
+}
+
+static std::string convertPe32To64(const std::string& inputPath,
+                                   const std::string& converterPath,
+                                   const std::vector<std::string>& /*searchDirs*/) {
+    const char* home = std::getenv("HOME");
+    std::string cacheDir = home ? std::string(home) + "/.cache/win32toposix"
+                                : "/tmp/win32toposix-cache";
+    ensureDirRecursive(cacheDir);
+
+    std::string base = inputPath;
+    size_t slash = base.find_last_of("/\\");
+    if (slash != std::string::npos) base = base.substr(slash + 1);
+    std::string cacheFile = cacheDir + "/" + base + ".x64.exe";
+
+    struct stat stIn, stOut;
+    bool cacheValid = false;
+    if (::stat(inputPath.c_str(), &stIn) == 0 &&
+        ::stat(cacheFile.c_str(), &stOut) == 0 &&
+        stOut.st_size > 0 && stOut.st_mtime >= stIn.st_mtime) {
+        cacheValid = true;
+    }
+    if (cacheValid) return cacheFile;
+
+    pid_t pid = ::fork();
+    if (pid < 0) return "";
+    if (pid == 0) {
+        int devnull = ::open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDOUT_FILENO);
+            ::close(devnull);
+        }
+        char* argv[] = {
+            (char*)"python3",
+            (char*)converterPath.c_str(),
+            (char*)"--no-tui",
+            (char*)inputPath.c_str(),
+            (char*)cacheFile.c_str(),
+            nullptr
+        };
+        ::execvp("python3", argv);
+        _exit(127);
+    }
+    int status = 0;
+    if (::waitpid(pid, &status, 0) < 0) return "";
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return "";
+
+    struct stat st;
+    if (::stat(cacheFile.c_str(), &st) != 0 || st.st_size == 0) return "";
+    return cacheFile;
+}
+
 std::string findExplorerExe(const Options& opts, const char* argv0) {
     std::vector<std::string> dirs;
     char buf[4096];
@@ -1345,6 +1438,43 @@ int main(int argc, char** argv) {
                           info.isPe32Plus ? " PE32+" : " PE32", info.subsystem.c_str(),
                           static_cast<unsigned long long>(info.entryPointRva));
             win32toposix_info(buf);
+        }
+
+        // Convert a 32-bit (PE32) image to 64-bit (PE32+) using the bundled
+        // pe32to64.py converter, caching the result under ~/.cache/win32toposix.
+        if (info.isPe && !info.isPe32Plus) {
+            {
+                std::string msg = std::string("loader: '") + opts.program +
+                                  "' is a 32-bit (PE32) image; converting to 64-bit";
+                win32toposix_info(msg.c_str());
+            }
+            std::string converter = findConverter(opts, argc > 0 ? argv[0] : nullptr, searchDirs);
+            if (converter.empty()) {
+                win32toposix_warning("loader: pe32to64.py converter not found; cannot convert PE32 image");
+            } else {
+                std::string converted = convertPe32To64(opts.program, converter, searchDirs);
+                if (converted.empty()) {
+                    win32toposix_warning("loader: PE32->PE64 conversion failed");
+                } else {
+                    std::vector<uint8_t> cdata;
+                    if (readFile(converted, cdata) && isPe(cdata)) {
+                        data = cdata;
+                        opts.program = converted;
+                        info = w2x::parsePeImports(data);
+                        {
+                            char buf[512];
+                            std::snprintf(buf, sizeof(buf),
+                                          "loader: converted image '%s' (%s%s, %s), entry point 0x%llx",
+                                          opts.program.c_str(), info.machine.c_str(),
+                                          info.isPe32Plus ? " PE32+" : " PE32", info.subsystem.c_str(),
+                                          static_cast<unsigned long long>(info.entryPointRva));
+                            win32toposix_info(buf);
+                        }
+                    } else {
+                        win32toposix_warning("loader: converted image could not be read");
+                    }
+                }
+            }
         }
 
         if (opts.listDlls) {

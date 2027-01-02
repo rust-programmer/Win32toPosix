@@ -256,3 +256,12 @@ install(TARGETS
 install(TARGETS win32toposix-run Explorer RUNTIME DESTINATION bin)
 install(FILES Source/windows.h DESTINATION include/Win32toPosix)
 install(FILES Source/wrl.h DESTINATION include/Win32toPosix)
+
+# Copy the PE32->PE64 converter into the build directory so the loader can
+# find it at runtime next to win32toposix-run.
+add_custom_target(copy_pe32to64 ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/pe32to64.py
+            ${CMAKE_BINARY_DIR}/pe32to64.py
+    COMMENT "Copying pe32to64.py to build directory"
+)
