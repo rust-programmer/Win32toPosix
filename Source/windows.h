@@ -3253,6 +3253,8 @@ BOOL SetStdHandle(DWORD nStdHandle, HANDLE hHandle);
 LPWCH GetEnvironmentStringsW(void);
 BOOL FreeEnvironmentStringsW(WCHAR* lpszEnvironmentBlock);
 HANDLE GetProcessHeap(void);
+HANDLE HeapCreate(DWORD flOptions, size_t dwInitialSize, size_t dwMaximumSize);
+BOOL HeapDestroy(HANDLE hHeap);
 void* HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes);
 BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, void* lpMem);
 void* HeapReAlloc(HANDLE hHeap, DWORD dwFlags, void* lpMem, size_t dwBytes);

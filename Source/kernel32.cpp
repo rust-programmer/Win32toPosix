@@ -3535,6 +3535,39 @@ void* HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes) {
     return p;
 }
 
+namespace {
+struct W2xKernelHeap {
+    uint32_t magic;
+};
+constexpr uint32_t kW2xKernelHeapMagic = 0x4B484541; // 'KHEA'
+std::mutex g_kernelHeapMutex;
+std::map<HANDLE, bool> g_kernelHeaps;
+} // namespace
+
+HANDLE HeapCreate(DWORD flOptions, size_t dwInitialSize, size_t dwMaximumSize) {
+    (void)flOptions; (void)dwInitialSize; (void)dwMaximumSize;
+    auto* h = new W2xKernelHeap{kW2xKernelHeapMagic};
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    g_kernelHeaps[h] = true;
+    return h;
+}
+
+BOOL WINAPI HeapDestroy(HANDLE hHeap) {
+    if (!hHeap || hHeap == GetProcessHeap()) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return FALSE;
+    }
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    auto it = g_kernelHeaps.find(hHeap);
+    if (it == g_kernelHeaps.end()) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return FALSE;
+    }
+    g_kernelHeaps.erase(it);
+    delete static_cast<W2xKernelHeap*>(hHeap);
+    return TRUE;
+}
+
 BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, void* lpMem) {
     (void)hHeap; (void)dwFlags;
     std::free(lpMem);

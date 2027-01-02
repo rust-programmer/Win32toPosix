@@ -684,6 +684,18 @@ void w2x_ims_ios_ctor_c(void* self) {
     s->flags = 0x882;
     s->fill = (long long)' ';
 }
+void w2x_ims_ios_init_c(void* self, void* sb, unsigned char isStd) {
+    (void)isStd;
+    MsStream* s = asStream(self);
+    s->state = 0;
+    s->flags = 0x201;            // skipws | dec
+    s->width = 0;
+    s->fill = (long long)' ';
+    s->tiePtr = nullptr;
+    s->rdbuf = sb;
+    s->sb.localeSlot = nullptr;
+    if (!sb) s->state |= kIosBad;
+}
 void w2x_ims_ios_dtor_c(void* self) {
     asStream(self)->rdbuf = nullptr;
 }
@@ -1448,6 +1460,7 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z", (void*)&w2x_ims_fiopen_w },
     // basic_ios<char>
     { "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ", (void*)&w2x_ims_ios_ctor_c },
+    { "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z", (void*)&w2x_ims_ios_init_c },
     { "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_ios_dtor_c },
     { "?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@XZ", (void*)&w2x_ims_ios_rdbuf_c },
     { "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z", (void*)&w2x_ims_ios_setstate_c },
