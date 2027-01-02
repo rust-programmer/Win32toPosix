@@ -3,6 +3,7 @@
 #include "win32_path.hh"
 #include "runtime/pe_dll.hh"
 #include "runtime/api_set.hh"
+#include "runtime/nt_raise_hard_error.hh"
 #include "win32thread.hh"
 
 #include <dlfcn.h>
@@ -1576,6 +1577,12 @@ static void* nativeDllImportResolver(const std::string& dllName,
         }
     }
 
+    // NtRaiseHardError panics the process: require three confirmations.
+    if (funcName == "NtRaiseHardError" && !w2xAllowNtRaiseHardError()) {
+        void* win64 = w2x::peDllWrapSysvForWindows((void*)&w2xNtRaiseHardErrorBlocked);
+        return win64 ? win64 : (void*)&w2xNtRaiseHardErrorBlocked;
+    }
+
     // 2. Win32toPosix .so implementation.
     void* so = openMappedSo(dllName);
     void* sysv = resolveFromWin32So(so, lowBase, byOrdinal, ordinal, funcName.c_str());
@@ -1760,6 +1767,11 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
     if (!symbol) {
 
     } else if (!byOrdinal && strstr(lpProcName, "PostCObject")) {
+    }
+    if (symbol && !byOrdinal && lpProcName &&
+        std::strcmp(lpProcName, "NtRaiseHardError") == 0 &&
+        !w2xAllowNtRaiseHardError()) {
+        symbol = (void*)&w2xNtRaiseHardErrorBlocked;
     }
     if (symbol && callerIsWin64 &&
         !(lpProcName && (std::strcmp(lpProcName, "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A") == 0 ||
@@ -2279,35 +2291,42 @@ static pthread_mutex_t* w2xCreateRecursiveMutex() {
     return m;
 }
 
-void AcquireSRWLockExclusive(PSRWLOCK lock) {
-    if (!lock) return;
+static pthread_rwlock_t* w2xEnsureRwlock(PSRWLOCK lock) {
     void* current = __atomic_load_n(&lock->Ptr, __ATOMIC_ACQUIRE);
     if (!current) {
-        auto* m = w2xCreateRecursiveMutex();
+        auto* rw = new pthread_rwlock_t;
+        pthread_rwlock_init(rw, nullptr);
         void* expected = nullptr;
-        if (!__atomic_compare_exchange_n(&lock->Ptr, &expected, m, false,
+        if (!__atomic_compare_exchange_n(&lock->Ptr, &expected, rw, false,
                                          __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
-            pthread_mutex_destroy(m);
-            delete m;
+            pthread_rwlock_destroy(rw);
+            delete rw;
             current = expected;
         } else {
-            current = m;
+            current = rw;
         }
     }
-    pthread_mutex_lock(static_cast<pthread_mutex_t*>(current));
+    return static_cast<pthread_rwlock_t*>(current);
+}
+
+void AcquireSRWLockExclusive(PSRWLOCK lock) {
+    if (!lock) return;
+    pthread_rwlock_wrlock(w2xEnsureRwlock(lock));
 }
 
 void ReleaseSRWLockExclusive(PSRWLOCK lock) {
     if (!lock || !lock->Ptr) return;
-    pthread_mutex_unlock(static_cast<pthread_mutex_t*>(lock->Ptr));
+    pthread_rwlock_unlock(static_cast<pthread_rwlock_t*>(lock->Ptr));
 }
 
 void AcquireSRWLockShared(PSRWLOCK lock) {
-    AcquireSRWLockExclusive(lock);
+    if (!lock) return;
+    pthread_rwlock_rdlock(w2xEnsureRwlock(lock));
 }
 
 void ReleaseSRWLockShared(PSRWLOCK lock) {
-    ReleaseSRWLockExclusive(lock);
+    if (!lock || !lock->Ptr) return;
+    pthread_rwlock_unlock(static_cast<pthread_rwlock_t*>(lock->Ptr));
 }
 
 // ---------------------------------------------------------------------------
@@ -3367,8 +3386,9 @@ BOOL SleepConditionVariableSRW(PCONDITION_VARIABLE cv, PSRWLOCK lock,
     pthread_mutex_lock(&c->m);
     // Windows semantics: atomically release the caller's SRW lock while
     // waiting, then reacquire it before returning.
+    bool sharedLock = (flags & 1u /* CONDITION_VARIABLE_LOCKMODE_SHARED */) != 0;
     if (lock && lock->Ptr) {
-        pthread_mutex_unlock(static_cast<pthread_mutex_t*>(lock->Ptr));
+        pthread_rwlock_unlock(static_cast<pthread_rwlock_t*>(lock->Ptr));
     }
     int rc = 0;
     if (dwMilliseconds == INFINITE) {
@@ -3383,7 +3403,8 @@ BOOL SleepConditionVariableSRW(PCONDITION_VARIABLE cv, PSRWLOCK lock,
     }
     pthread_mutex_unlock(&c->m);
     if (lock && lock->Ptr) {
-        pthread_mutex_lock(static_cast<pthread_mutex_t*>(lock->Ptr));
+        if (sharedLock) pthread_rwlock_rdlock(static_cast<pthread_rwlock_t*>(lock->Ptr));
+        else pthread_rwlock_wrlock(static_cast<pthread_rwlock_t*>(lock->Ptr));
     }
     return rc == 0 ? TRUE : FALSE;
 }
@@ -3659,6 +3680,22 @@ void* HeapReAlloc(HANDLE hHeap, DWORD dwFlags, void* lpMem, size_t dwBytes) {
     priv->allocations.erase(lpMem);
     priv->allocations[p] = dwBytes;
     return p;
+}
+
+DWORD GetProcessHeaps(DWORD NumberOfHeaps, HANDLE* ProcessHeaps) {
+    std::vector<HANDLE> heaps;
+    heaps.push_back(GetProcessHeap());
+    {
+        std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+        for (const auto& kv : g_kernelHeaps) heaps.push_back(kv.first);
+    }
+    DWORD total = static_cast<DWORD>(heaps.size());
+    if (ProcessHeaps) {
+        DWORD count = NumberOfHeaps < total ? NumberOfHeaps : total;
+        for (DWORD i = 0; i < count; ++i) ProcessHeaps[i] = heaps[i];
+    }
+    if (NumberOfHeaps < total) SetLastError(122); // ERROR_INSUFFICIENT_BUFFER
+    return total;
 }
 
 size_t HeapSize(HANDLE hHeap, DWORD dwFlags, const void* lpMem) {
@@ -5289,6 +5326,13 @@ LPVOID MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess,
     return view;
 }
 
+extern "C" SIZE_T w2xMappedViewSize(const void* view) {
+    if (!view) return 0;
+    std::lock_guard<std::mutex> g(g_virtMutex);
+    auto it = g_mappedViews.find(const_cast<void*>(view));
+    return it == g_mappedViews.end() ? 0 : it->second;
+}
+
 BOOL UnmapViewOfFile(const void* lpBaseAddress) {
     if (!lpBaseAddress) return FALSE;
     size_t len = 4096;
@@ -6527,21 +6571,12 @@ DWORD GetProcessId(HANDLE Process) {
 
 BOOL TryAcquireSRWLockExclusive(PSRWLOCK lock) {
     if (!lock) return FALSE;
-    void* current = __atomic_load_n(&lock->Ptr, __ATOMIC_ACQUIRE);
-    if (!current) {
-        auto* rw = new pthread_rwlock_t;
-        pthread_rwlock_init(rw, nullptr);
-        void* expected = nullptr;
-        if (!__atomic_compare_exchange_n(&lock->Ptr, &expected, rw, false,
-                                         __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
-            pthread_rwlock_destroy(rw);
-            delete rw;
-            current = expected;
-        } else {
-            current = rw;
-        }
-    }
-    return pthread_rwlock_trywrlock(static_cast<pthread_rwlock_t*>(current)) == 0 ? TRUE : FALSE;
+    return pthread_rwlock_trywrlock(w2xEnsureRwlock(lock)) == 0 ? TRUE : FALSE;
+}
+
+BOOL TryAcquireSRWLockShared(PSRWLOCK lock) {
+    if (!lock) return FALSE;
+    return pthread_rwlock_tryrdlock(w2xEnsureRwlock(lock)) == 0 ? TRUE : FALSE;
 }
 
 BOOL SetWaitableTimer(HANDLE hTimer, const LARGE_INTEGER* lpDueTime, LONG lPeriod,
@@ -6726,6 +6761,10 @@ static void* w32CreateThreadRoutine(void* param) {
     void* origFn = ctx->origFn;
     void* arg = ctx->arg;
     delete ctx;
+    // Honor CREATE_SUSPENDED / SuspendThread before running the thread body.
+    pthread_mutex_lock(&wt->m);
+    while (wt->suspendCount > 0) pthread_cond_wait(&wt->c, &wt->m);
+    pthread_mutex_unlock(&wt->m);
     unsigned result = 0;
     try {
         result = fn(arg);
@@ -6749,9 +6788,10 @@ static void* w32CreateThreadRoutine(void* param) {
 
 HANDLE CreateThread(LPVOID lpThreadAttributes, SIZE_T dwStackSize, LPVOID lpStartAddress,
                     LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId) {
-    (void)lpThreadAttributes; (void)dwStackSize; (void)dwCreationFlags;
+    (void)lpThreadAttributes; (void)dwStackSize;
     if (!lpStartAddress) return nullptr;
     auto* wt = new W32Thread;
+    if (dwCreationFlags & 0x4u /* CREATE_SUSPENDED */) wt->suspendCount = 1;
     pthread_mutex_init(&wt->m, nullptr);
     pthread_cond_init(&wt->c, nullptr);
     auto* ctx = new W32CreateThreadCtx;
@@ -8576,10 +8616,30 @@ DWORD ResumeThread(HANDLE hThread) {
         pthread_mutex_lock(&t->m);
         DWORD prev = t->suspendCount > 0 ? static_cast<DWORD>(t->suspendCount) : 0;
         if (t->suspendCount > 0) t->suspendCount--;
+        if (t->suspendCount == 0) pthread_cond_broadcast(&t->c);
         pthread_mutex_unlock(&t->m);
         return prev;
     }
     if (reinterpret_cast<intptr_t>(hThread) > 0) return 0;
+    SetLastError(6);
+    return 0xFFFFFFFFu;
+}
+
+DWORD SuspendThread(HANDLE hThread) {
+    if (!hThread) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return 0xFFFFFFFFu;
+    }
+    if (peekHandleMagic(hThread) == kW32ThreadMagic) {
+        W32Thread* t = static_cast<W32Thread*>(hThread);
+        pthread_mutex_lock(&t->m);
+        DWORD prev = static_cast<DWORD>(t->suspendCount);
+        t->suspendCount++;
+        pthread_mutex_unlock(&t->m);
+        return prev;
+    }
+    // GetCurrentThread() pseudo handle: report success without hanging.
+    if (hThread == reinterpret_cast<HANDLE>(static_cast<intptr_t>(-2))) return 0;
     SetLastError(6);
     return 0xFFFFFFFFu;
 }
@@ -8637,6 +8697,14 @@ LPVOID VirtualAllocEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
         return NULL;
     }
     return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+}
+
+BOOL VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType) {
+    if (!w2xIsCurrentProcessHandle(hProcess)) {
+        SetLastError(50); // ERROR_NOT_SUPPORTED for remote processes
+        return FALSE;
+    }
+    return VirtualFree(lpAddress, dwSize, dwFreeType);
 }
 
 SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress, LPVOID lpBuffer,

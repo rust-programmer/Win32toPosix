@@ -2938,6 +2938,7 @@ typedef struct _RTL_SRWLOCK {
 #define WAIT_FAILED          ((DWORD)0xFFFFFFFF)
 #define WAIT_ABANDONED       ((DWORD)0x00000080)
 #define MAXIMUM_WAIT_OBJECTS 64
+#define CREATE_SUSPENDED 0x00000004
 
 typedef union _LARGE_INTEGER {
     struct { uint32_t LowPart; int32_t HighPart; };
@@ -3163,6 +3164,8 @@ void AcquireSRWLockExclusive(PSRWLOCK SRWLock);
 void ReleaseSRWLockExclusive(PSRWLOCK SRWLock);
 void AcquireSRWLockShared(PSRWLOCK SRWLock);
 void ReleaseSRWLockShared(PSRWLOCK SRWLock);
+BOOL TryAcquireSRWLockExclusive(PSRWLOCK SRWLock);
+BOOL TryAcquireSRWLockShared(PSRWLOCK SRWLock);
 
 HANDLE CreateEventA(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset, BOOL bInitialState, LPCSTR lpName);
 HANDLE CreateEventW(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset, BOOL bInitialState, LPCWSTR lpName);
@@ -3253,6 +3256,7 @@ BOOL SetStdHandle(DWORD nStdHandle, HANDLE hHandle);
 LPWCH GetEnvironmentStringsW(void);
 BOOL FreeEnvironmentStringsW(WCHAR* lpszEnvironmentBlock);
 HANDLE GetProcessHeap(void);
+DWORD GetProcessHeaps(DWORD NumberOfHeaps, HANDLE* ProcessHeaps);
 HANDLE HeapCreate(DWORD flOptions, size_t dwInitialSize, size_t dwMaximumSize);
 BOOL HeapDestroy(HANDLE hHeap);
 void* HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes);
@@ -4704,11 +4708,22 @@ DWORD GetLogicalDrives(void);
 BOOL ProcessIdToSessionId(DWORD dwProcessId, LPDWORD pSessionId);
 BOOL SetThreadErrorMode(DWORD dwNewMode, LPDWORD lpOldMode);
 DWORD ResumeThread(HANDLE hThread);
+DWORD SuspendThread(HANDLE hThread);
 void* LocalAlloc(UINT uFlags, SIZE_T uBytes);
 SIZE_T GlobalSize(void* hMem);
 BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime);
 BOOL MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags);
 LPVOID VirtualAllocEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect);
+BOOL VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType);
+
+// NT layer helpers exported by libntdll.so
+int32_t NtMapViewOfSection(void* SectionHandle, void* ProcessHandle, void** BaseAddress,
+                           uint64_t ZeroBits, size_t CommitSize, const void* SectionOffset,
+                           size_t* ViewSize, uint32_t InheritDisposition,
+                           uint32_t AllocationType, uint32_t Win32Protect);
+int32_t NtRaiseHardError(int32_t ErrorStatus, uint32_t NumberOfParameters,
+                         uint32_t UnicodeStringParameterMask, uintptr_t* Parameters,
+                         uint32_t ValidResponseOptions, uint32_t* Response);
 SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress, LPVOID lpBuffer, SIZE_T dwLength);
 DWORD WaitForMultipleObjectsEx(DWORD nCount, const HANDLE* lpHandles, BOOL bWaitAll, DWORD dwMilliseconds, BOOL bAlertable);
 

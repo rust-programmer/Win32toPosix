@@ -13,6 +13,9 @@
 #include <ctime>
 #include <map>
 #include <mutex>
+#include <string>
+#include <cstdio>
+#include <csignal>
 #include <execinfo.h>
 #include <dlfcn.h>
 
@@ -324,6 +327,26 @@ void RtlDeleteGrowableFunctionTable(void* DynamicFunctionTable) {
 
 } // extern "C"
 
+namespace {
+// Look up a kernel32 helper, loading libkernel32 next to this library if the
+// symbol is not already visible in the process.
+void* lookupKernel32Symbol(const char* name) {
+    void* p = dlsym(RTLD_DEFAULT, name);
+    if (p) return p;
+    Dl_info info;
+    if (dladdr(reinterpret_cast<void*>(&lookupKernel32Symbol), &info) && info.dli_fname) {
+        std::string path(info.dli_fname);
+        size_t sl = path.find_last_of('/');
+        if (sl != std::string::npos) {
+            path = path.substr(0, sl + 1) + "libkernel32.so";
+            void* h = dlopen(path.c_str(), RTLD_LAZY | RTLD_GLOBAL);
+            if (h) p = dlsym(h, name);
+        }
+    }
+    return p;
+}
+} // namespace
+
 extern "C" {
 
 static const int32_t kStNotImplemented = (int32_t)0xC0000002u;
@@ -334,6 +357,77 @@ int32_t NtOpenFile(void** FileHandle, uint32_t DesiredAccess,
                    uint32_t ShareAccess, uint32_t OpenOptions) {
     return NtCreateFile(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock,
                         nullptr, 0x80, ShareAccess, 1 /* FILE_OPEN */, OpenOptions, nullptr, 0);
+}
+
+int32_t NtMapViewOfSection(void* SectionHandle, void* ProcessHandle, void** BaseAddress,
+                           uint64_t ZeroBits, size_t CommitSize, const void* SectionOffset,
+                           size_t* ViewSize, uint32_t InheritDisposition,
+                           uint32_t AllocationType, uint32_t Win32Protect) {
+    (void)ProcessHandle; (void)ZeroBits; (void)CommitSize;
+    (void)InheritDisposition; (void)AllocationType;
+    if (!SectionHandle || !BaseAddress) return kStatusInvalidParameter;
+    DWORD access;
+    switch (Win32Protect & 0xFFu) {
+        case PAGE_READONLY:            access = 0x0004; break; // FILE_MAP_READ
+        case PAGE_READWRITE:           access = 0x0002; break; // FILE_MAP_WRITE
+        case PAGE_WRITECOPY:           access = 0x0001; break; // FILE_MAP_COPY
+        case PAGE_EXECUTE:             access = 0x0020; break;
+        case PAGE_EXECUTE_READ:        access = 0x0020 | 0x0004; break;
+        case PAGE_EXECUTE_READWRITE:   access = 0x0020 | 0x0002; break;
+        case PAGE_EXECUTE_WRITECOPY:   access = 0x0020 | 0x0001; break;
+        default:                       access = 0x0004; break;
+    }
+    uint64_t offset = SectionOffset ? *static_cast<const uint64_t*>(SectionOffset) : 0;
+    size_t len = ViewSize ? *ViewSize : 0;
+    typedef LPVOID (*MapViewFn)(HANDLE, DWORD, DWORD, DWORD, SIZE_T);
+    MapViewFn mapView = reinterpret_cast<MapViewFn>(lookupKernel32Symbol("MapViewOfFile"));
+    if (!mapView) return (int32_t)0xC0000002u; // STATUS_NOT_IMPLEMENTED
+    LPVOID view = mapView(SectionHandle, access,
+                          static_cast<DWORD>(offset >> 32),
+                          static_cast<DWORD>(offset & 0xFFFFFFFFu), len);
+    if (!view) return (int32_t)0xC0000008u; // STATUS_INVALID_HANDLE
+    *BaseAddress = view;
+    if (ViewSize) {
+        if (*ViewSize == 0) {
+            typedef SIZE_T (*ViewSizeFn)(const void*);
+            ViewSizeFn viewSize = reinterpret_cast<ViewSizeFn>(
+                lookupKernel32Symbol("w2xMappedViewSize"));
+            if (viewSize) *ViewSize = viewSize(view);
+        }
+    }
+    return kStatusSuccess;
+}
+
+int32_t NtRaiseHardError(int32_t ErrorStatus, uint32_t NumberOfParameters,
+                          uint32_t UnicodeStringParameterMask, uintptr_t* Parameters,
+                          uint32_t ValidResponseOptions, uint32_t* Response) {
+    (void)NumberOfParameters; (void)UnicodeStringParameterMask;
+    (void)Parameters; (void)ValidResponseOptions;
+    if (Response) *Response = 0;
+    std::fprintf(stderr,
+        "[win32toposix] NtRaiseHardError: status=0x%08x -> kernel panic\n",
+        static_cast<unsigned>(ErrorStatus));
+    std::fflush(stderr);
+    ::sync();
+    // Linux has no panic() callable from user space (panic() is kernel-only).
+    // The user-facing equivalent of Windows' hard error blue screen is the
+    // SysRq 'c' kernel-panic trigger. It needs root; if the write fails, stop
+    // this process instead so the caller never returns normally.
+    int fd = ::open("/proc/sysrq-trigger", O_WRONLY);
+    if (fd >= 0) {
+        ssize_t n = ::write(fd, "c", 1);
+        ::close(fd);
+        if (n == 1) {
+            for (;;) ::pause();
+        }
+    }
+    std::fprintf(stderr,
+        "[win32toposix] kernel panic trigger failed (root is required); "
+        "terminating process as fallback\n");
+    std::fflush(stderr);
+    ::raise(SIGKILL);
+    ::_exit(137);
+    return kStatusUnsuccessful;
 }
 
 int32_t NtQueryInformationFile(void* FileHandle, RtlIoStatusBlock* IoStatusBlock,

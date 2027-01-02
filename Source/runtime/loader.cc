@@ -1,6 +1,7 @@
 #include "pe_parser.hh"
 #include "pe_dll.hh"
 #include "api_set.hh"
+#include "nt_raise_hard_error.hh"
 #include "../win32toposix_base_functions.hh"
 
 #include <dlfcn.h>
@@ -545,6 +546,13 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
 
+    // NtRaiseHardError panics the process; require three confirmations and
+    // otherwise bind a safe stub that reports STATUS_NOT_IMPLEMENTED.
+    if (funcName == "NtRaiseHardError" && !w2xAllowNtRaiseHardError()) {
+        void* win64 = w2x::peDllWrapSysvForWindows((void*)&w2xNtRaiseHardErrorBlocked);
+        return win64 ? win64 : (void*)&w2xNtRaiseHardErrorBlocked;
+    }
+
     // Exports of another mapped native Windows DLL (e.g. plugin DLLs importing
     // flutter_windows.dll) come from that DLL's PE export table. Those
     // addresses already use the Windows x64 ABI, so return them unwrapped.
@@ -822,6 +830,10 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
         }
 
         for (const auto& fn : mod.functions) {
+            if (!fn.byOrdinal && fn.name == "NtRaiseHardError") {
+                // Ask the user before this dangerous import is allowed.
+                w2xAllowNtRaiseHardError();
+            }
             if (fn.byOrdinal) {
                 const char* mapped = ordinalImportName(mod.dllName, fn.ordinal);
                 void* sym = mapped && ml.handle ? dlsym(ml.handle, mapped) : nullptr;
