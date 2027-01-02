@@ -3527,28 +3527,47 @@ HANDLE GetProcessHeap(void) {
     return reinterpret_cast<HANDLE>(&g_processHeap);
 }
 
-void* HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes) {
-    (void)hHeap;
-    if (dwBytes == 0) dwBytes = 1;
-    void* p = std::malloc(dwBytes);
-    if (p && (dwFlags & HEAP_ZERO_MEMORY)) std::memset(p, 0, dwBytes);
-    return p;
-}
-
 namespace {
 struct W2xKernelHeap {
     uint32_t magic;
+    std::map<const void*, size_t> allocations;
 };
 constexpr uint32_t kW2xKernelHeapMagic = 0x4B484541; // 'KHEA'
 std::mutex g_kernelHeapMutex;
-std::map<HANDLE, bool> g_kernelHeaps;
+std::map<HANDLE, W2xKernelHeap*> g_kernelHeaps;
+
+W2xKernelHeap* findKernelHeap(HANDLE hHeap) {
+    auto it = g_kernelHeaps.find(hHeap);
+    return it == g_kernelHeaps.end() ? nullptr : it->second;
+}
 } // namespace
+
+void* HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes) {
+    if (dwBytes == 0) dwBytes = 1;
+    if (!hHeap || hHeap == GetProcessHeap()) {
+        void* p = std::malloc(dwBytes);
+        if (p && (dwFlags & HEAP_ZERO_MEMORY)) std::memset(p, 0, dwBytes);
+        return p;
+    }
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    W2xKernelHeap* priv = findKernelHeap(hHeap);
+    if (!priv) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return nullptr;
+    }
+    void* p = std::malloc(dwBytes);
+    if (p) {
+        if (dwFlags & HEAP_ZERO_MEMORY) std::memset(p, 0, dwBytes);
+        priv->allocations[p] = dwBytes;
+    }
+    return p;
+}
 
 HANDLE HeapCreate(DWORD flOptions, size_t dwInitialSize, size_t dwMaximumSize) {
     (void)flOptions; (void)dwInitialSize; (void)dwMaximumSize;
-    auto* h = new W2xKernelHeap{kW2xKernelHeapMagic};
+    auto* h = new W2xKernelHeap{kW2xKernelHeapMagic, {}};
     std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
-    g_kernelHeaps[h] = true;
+    g_kernelHeaps[h] = h;
     return h;
 }
 
@@ -3557,32 +3576,93 @@ BOOL WINAPI HeapDestroy(HANDLE hHeap) {
         SetLastError(6); // ERROR_INVALID_HANDLE
         return FALSE;
     }
-    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
-    auto it = g_kernelHeaps.find(hHeap);
-    if (it == g_kernelHeaps.end()) {
-        SetLastError(6); // ERROR_INVALID_HANDLE
-        return FALSE;
+    W2xKernelHeap* priv = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+        priv = findKernelHeap(hHeap);
+        if (!priv) {
+            SetLastError(6); // ERROR_INVALID_HANDLE
+            return FALSE;
+        }
+        g_kernelHeaps.erase(hHeap);
     }
-    g_kernelHeaps.erase(it);
-    delete static_cast<W2xKernelHeap*>(hHeap);
+    // Free all blocks that are still allocated from this heap.
+    for (const auto& entry : priv->allocations) std::free(const_cast<void*>(entry.first));
+    delete priv;
     return TRUE;
 }
 
 BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, void* lpMem) {
-    (void)hHeap; (void)dwFlags;
+    (void)dwFlags;
+    if (!lpMem) return TRUE;
+    if (!hHeap || hHeap == GetProcessHeap()) {
+        std::free(lpMem);
+        return TRUE;
+    }
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    W2xKernelHeap* priv = findKernelHeap(hHeap);
+    if (!priv) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return FALSE;
+    }
+    auto it = priv->allocations.find(lpMem);
+    if (it == priv->allocations.end()) {
+        SetLastError(87); // ERROR_INVALID_PARAMETER
+        return FALSE;
+    }
+    priv->allocations.erase(it);
     std::free(lpMem);
     return TRUE;
 }
 
 void* HeapReAlloc(HANDLE hHeap, DWORD dwFlags, void* lpMem, size_t dwBytes) {
-    (void)hHeap; (void)dwFlags;
     if (dwBytes == 0) dwBytes = 1;
-    return std::realloc(lpMem, dwBytes);
+    if (!lpMem) return HeapAlloc(hHeap, dwFlags, dwBytes);
+    if (!hHeap || hHeap == GetProcessHeap()) {
+        size_t oldSize = ::malloc_usable_size(lpMem);
+        void* p = std::realloc(lpMem, dwBytes);
+        if (p && (dwFlags & HEAP_ZERO_MEMORY) && dwBytes > oldSize)
+            std::memset(static_cast<char*>(p) + oldSize, 0, dwBytes - oldSize);
+        return p;
+    }
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    W2xKernelHeap* priv = findKernelHeap(hHeap);
+    if (!priv) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return nullptr;
+    }
+    auto it = priv->allocations.find(lpMem);
+    if (it == priv->allocations.end()) {
+        SetLastError(87); // ERROR_INVALID_PARAMETER
+        return nullptr;
+    }
+    size_t oldSize = it->second;
+    void* p = std::realloc(lpMem, dwBytes);
+    if (!p) return nullptr;
+    if ((dwFlags & HEAP_ZERO_MEMORY) && dwBytes > oldSize)
+        std::memset(static_cast<char*>(p) + oldSize, 0, dwBytes - oldSize);
+    priv->allocations.erase(lpMem);
+    priv->allocations[p] = dwBytes;
+    return p;
 }
 
 size_t HeapSize(HANDLE hHeap, DWORD dwFlags, const void* lpMem) {
-    (void)hHeap; (void)dwFlags;
-    return lpMem ? ::malloc_usable_size(const_cast<void*>(lpMem)) : 0;
+    (void)dwFlags;
+    if (!lpMem) return 0;
+    if (!hHeap || hHeap == GetProcessHeap())
+        return ::malloc_usable_size(const_cast<void*>(lpMem));
+    std::lock_guard<std::mutex> lk(g_kernelHeapMutex);
+    W2xKernelHeap* priv = findKernelHeap(hHeap);
+    if (!priv) {
+        SetLastError(6); // ERROR_INVALID_HANDLE
+        return 0;
+    }
+    auto it = priv->allocations.find(lpMem);
+    if (it == priv->allocations.end()) {
+        SetLastError(87); // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    return it->second;
 }
 
 BOOL IsDebuggerPresent(void) {
