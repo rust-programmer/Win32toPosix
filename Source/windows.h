@@ -2229,6 +2229,26 @@ typedef struct _IO_COUNTERS {
     unsigned long long OtherTransferCount;
 } IO_COUNTERS, *PIO_COUNTERS;
 
+typedef enum _LOGICAL_PROCESSOR_RELATIONSHIP {
+    RelationProcessorCore = 0,
+    RelationNumaNode = 1,
+    RelationCache = 2,
+    RelationProcessorPackage = 3,
+    RelationGroup = 4,
+    RelationAll = 0xffff
+} LOGICAL_PROCESSOR_RELATIONSHIP;
+
+typedef struct _SYSTEM_LOGICAL_PROCESSOR_INFORMATION {
+    unsigned long long ProcessorMask;
+    LOGICAL_PROCESSOR_RELATIONSHIP Relationship;
+    union {
+        struct { BYTE Flags; } ProcessorCore;
+        struct { DWORD NodeNumber; } NumaNode;
+        struct { unsigned long long Level; unsigned long long Associativity; unsigned long long LineSize; unsigned long long Size; DWORD Type; } Cache;
+        unsigned long long Reserved[2];
+    } DUMMYUNIONNAME;
+} SYSTEM_LOGICAL_PROCESSOR_INFORMATION, *PSYSTEM_LOGICAL_PROCESSOR_INFORMATION;
+
 typedef struct _COORD {
     short X;
     short Y;
@@ -4373,6 +4393,13 @@ BOOL VirtualProtectEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
                       DWORD flNewProtect, PDWORD lpflOldProtect);
 BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize);
 BOOL GetProcessIoCounters(HANDLE hProcess, PIO_COUNTERS lpIoCounters);
+BOOL GetLogicalProcessorInformation(PSYSTEM_LOGICAL_PROCESSOR_INFORMATION Buffer,
+                                   PDWORD ReturnLength);
+BOOL GetFileInformationByHandleExW(HANDLE hFile, int FileInformationClass,
+                                  LPVOID lpFileInformation, DWORD dwBufferSize);
+BOOL SetFileInformationByHandleW(HANDLE hFile, int FileInformationClass,
+                                LPVOID lpFileInformation, DWORD dwBufferSize);
+long GetCurrentPackageId(unsigned int* bufferLength, void* buffer);
 BOOL SetDllDirectoryW(LPCWSTR lpPathName);
 UINT SetErrorMode(UINT uMode);
 

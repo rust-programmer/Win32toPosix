@@ -9270,4 +9270,39 @@ BOOL VerifyVersionInfoA(void* lpVersionInformation, DWORD dwTypeMask, ULONGLONG 
     return VerifyVersionInfoW(lpVersionInformation, dwTypeMask, dwlConditionMask);
 }
 
+BOOL GetLogicalProcessorInformation(PSYSTEM_LOGICAL_PROCESSOR_INFORMATION Buffer,
+                                   PDWORD ReturnLength) {
+    long nproc = sysconf(_SC_NPROCESSORS_ONLN);
+    if (nproc < 1) nproc = 1;
+    DWORD needed = static_cast<DWORD>(sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION));
+    if (!ReturnLength) { SetLastError(87); return FALSE; }
+    if (!Buffer || *ReturnLength < needed) {
+        *ReturnLength = needed;
+        SetLastError(122); // ERROR_INSUFFICIENT_BUFFER
+        return FALSE;
+    }
+    std::memset(Buffer, 0, needed);
+    Buffer->ProcessorMask = (nproc >= 64) ? ~0ULL : ((1ULL << nproc) - 1ULL);
+    Buffer->Relationship = RelationProcessorCore;
+    Buffer->DUMMYUNIONNAME.ProcessorCore.Flags = 1;
+    *ReturnLength = needed;
+    return TRUE;
+}
+
+BOOL GetFileInformationByHandleExW(HANDLE hFile, int FileInformationClass,
+                                   LPVOID lpFileInformation, DWORD dwBufferSize) {
+    return GetFileInformationByHandleEx(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
+}
+
+BOOL SetFileInformationByHandleW(HANDLE hFile, int FileInformationClass,
+                                LPVOID lpFileInformation, DWORD dwBufferSize) {
+    return SetFileInformationByHandle(hFile, FileInformationClass, lpFileInformation, dwBufferSize);
+}
+
+long WINAPI GetCurrentPackageId(unsigned int* bufferLength, void* buffer) {
+    (void)buffer;
+    if (bufferLength) *bufferLength = 0;
+    return 15703; // APPMODEL_ERROR_NO_PACKAGE
+}
+
 } // extern "C"
