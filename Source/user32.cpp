@@ -294,7 +294,7 @@ void ensureGuiApp() {
         QString iconPath = cacheDir + QStringLiteral("/") + appName + QStringLiteral(".png");
         icon.pixmap(256, 256).save(iconPath, "PNG");
 
-        QString appsDir = QDir::homePath() + QStringLiteral("/.local/share/applications");
+        QString appsDir = QDir::homePath() + QStringLiteral("/.local/share/applications/Win32toPosix");
         QDir().mkpath(appsDir);
         QString desktopPath = appsDir + QStringLiteral("/") + appName + QStringLiteral(".desktop");
         QFile f(desktopPath);
