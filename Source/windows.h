@@ -2220,6 +2220,15 @@ typedef struct _FILETIME {
     DWORD dwHighDateTime;
 } FILETIME, *PFILETIME, *LPFILETIME;
 
+typedef struct _IO_COUNTERS {
+    unsigned long long ReadOperationCount;
+    unsigned long long WriteOperationCount;
+    unsigned long long OtherOperationCount;
+    unsigned long long ReadTransferCount;
+    unsigned long long WriteTransferCount;
+    unsigned long long OtherTransferCount;
+} IO_COUNTERS, *PIO_COUNTERS;
+
 typedef struct _COORD {
     short X;
     short Y;
@@ -4330,6 +4339,7 @@ BOOL GetDiskFreeSpaceExA(const char* lpDirectoryName, ULARGE_INTEGER* lpFreeByte
                          ULARGE_INTEGER* lpTotalNumberOfBytes, ULARGE_INTEGER* lpTotalNumberOfFreeBytes);
 BOOL GetVolumePathNamesForVolumeNameA(LPCSTR lpszVolumeName, LPSTR lpszVolumePathNames,
                                       DWORD cchBufferLength, PDWORD lpcchReturnLength);
+BOOL SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue);
 BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue);
 DWORD ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize);
 UINT GetACP(void);
@@ -4359,6 +4369,10 @@ DWORD K32GetModuleFileNameExW(HANDLE hProcess, HMODULE hModule,
 BOOL GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE* phModule);
 BOOL VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect,
                     PDWORD lpflOldProtect);
+BOOL VirtualProtectEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
+                      DWORD flNewProtect, PDWORD lpflOldProtect);
+BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize);
+BOOL GetProcessIoCounters(HANDLE hProcess, PIO_COUNTERS lpIoCounters);
 BOOL SetDllDirectoryW(LPCWSTR lpPathName);
 UINT SetErrorMode(UINT uMode);
 

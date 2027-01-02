@@ -4269,6 +4269,16 @@ UINT GetDriveTypeA(LPCSTR lpRootPathName) {
 // Environment, code pages and locale-aware string APIs
 // ---------------------------------------------------------------------------
 
+BOOL SetEnvironmentVariableA(LPCSTR lpName, LPCSTR lpValue) {
+    QString qname = lpName ? QString::fromLocal8Bit(lpName) : QString();
+    QString qvalue;
+    bool hasValue = (lpValue != nullptr);
+    if (hasValue) qvalue = QString::fromLocal8Bit(lpValue);
+    return SetEnvironmentVariableW(
+        reinterpret_cast<LPCWSTR>(qname.utf16()),
+        hasValue ? reinterpret_cast<LPCWSTR>(qvalue.utf16()) : nullptr);
+}
+
 BOOL SetEnvironmentVariableW(LPCWSTR lpName, LPCWSTR lpValue) {
     if (!lpName) { SetLastError(87); return FALSE; }
 
@@ -4820,6 +4830,29 @@ BOOL VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect,
     }
 
     if (lpflOldProtect) *lpflOldProtect = PAGE_READWRITE;
+    return TRUE;
+}
+
+DWORD GetProcessId(HANDLE Process);
+
+BOOL VirtualProtectEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
+                      DWORD flNewProtect, PDWORD lpflOldProtect) {
+    DWORD pid = GetProcessId(hProcess);
+    if (pid == 0) pid = GetCurrentProcessId();
+    if (pid != GetCurrentProcessId()) {
+        SetLastError(5); // ERROR_ACCESS_DENIED
+        return FALSE;
+    }
+    return VirtualProtect(lpAddress, dwSize, flNewProtect, lpflOldProtect);
+}
+
+BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize) {
+    (void)hProcess;
+    (void)dwSize;
+    if (lpBaseAddress) {
+        __builtin___clear_cache(const_cast<char*>(static_cast<const char*>(lpBaseAddress)),
+                                const_cast<char*>(static_cast<const char*>(lpBaseAddress)) + dwSize);
+    }
     return TRUE;
 }
 
@@ -5457,6 +5490,34 @@ BOOL GetProcessTimes(HANDLE hProcess, FILETIME* lpCreationTime, FILETIME* lpExit
 BOOL GetThreadTimes(HANDLE hThread, FILETIME* lpCreationTime, FILETIME* lpExitTime,
                     FILETIME* lpKernelTime, FILETIME* lpUserTime) {
     return GetProcessTimes(hThread, lpCreationTime, lpExitTime, lpKernelTime, lpUserTime);
+}
+
+DWORD GetProcessId(HANDLE Process);
+
+BOOL GetProcessIoCounters(HANDLE hProcess, PIO_COUNTERS lpIoCounters) {
+    if (!lpIoCounters) { SetLastError(87); return FALSE; }
+    std::memset(lpIoCounters, 0, sizeof(IO_COUNTERS));
+
+    DWORD pid = GetProcessId(hProcess);
+    if (pid == 0) pid = GetCurrentProcessId();
+
+    char path[64];
+    std::snprintf(path, sizeof(path), "/proc/%lu/io", (unsigned long)pid);
+    FILE* f = std::fopen(path, "r");
+    if (!f) return TRUE;
+
+    char line[256];
+    while (std::fgets(line, sizeof(line), f)) {
+        unsigned long long val = 0;
+        if (std::sscanf(line, "rchar: %llu", &val) == 1) lpIoCounters->ReadTransferCount = val;
+        else if (std::sscanf(line, "wchar: %llu", &val) == 1) lpIoCounters->WriteTransferCount = val;
+        else if (std::sscanf(line, "syscr: %llu", &val) == 1) lpIoCounters->ReadOperationCount = val;
+        else if (std::sscanf(line, "syscw: %llu", &val) == 1) lpIoCounters->WriteOperationCount = val;
+        else if (std::sscanf(line, "read_bytes: %llu", &val) == 1) { /* ignore */ }
+        else if (std::sscanf(line, "write_bytes: %llu", &val) == 1) { /* ignore */ }
+    }
+    std::fclose(f);
+    return TRUE;
 }
 
 BOOL GetSystemTimeAdjustment(PDWORD lpTimeAdjustment, PDWORD lpTimeIncrement,
