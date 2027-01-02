@@ -34,6 +34,7 @@
 #include <dlfcn.h>
 #include <mutex>
 #include <string>
+#include <filesystem>
 
 #include <QString>
 #include <QStringList>
@@ -104,6 +105,42 @@ int rand_s(unsigned int* randomValue) {
         done += static_cast<size_t>(n);
     }
     *randomValue = value;
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// _ltoa_s: convert a long to a null-terminated string in the given radix
+// ---------------------------------------------------------------------------
+
+int _ltoa_s(LONG value, char* str, size_t size, int radix) {
+    if (!str || size == 0) return EINVAL;
+    if (radix < 2 || radix > 36) {
+        str[0] = '\0';
+        return EINVAL;
+    }
+
+    bool isNegative = (value < 0 && radix == 10);
+    unsigned long val = isNegative
+        ? static_cast<unsigned long>(-(static_cast<long long>(value)))
+        : static_cast<unsigned long>(static_cast<unsigned int>(value));
+
+    char buffer[65];
+    char* pos = buffer + 64;
+    *pos = '\0';
+    do {
+        unsigned int digit = static_cast<unsigned int>(val % radix);
+        val /= radix;
+        if (digit < 10) *--pos = static_cast<char>('0' + digit);
+        else            *--pos = static_cast<char>('a' + digit - 10);
+    } while (val != 0);
+    if (isNegative) *--pos = '-';
+
+    size_t len = static_cast<size_t>(buffer + 64 - pos);
+    if (len + 1 > size) {
+        str[0] = '\0';
+        return ERANGE;
+    }
+    std::memcpy(str, pos, len + 1);
     return 0;
 }
 
@@ -717,6 +754,10 @@ char** _get_initial_narrow_environment(void) {
     return environ;
 }
 
+char*** __p__environ(void) {
+    return &environ;
+}
+
 FILE* w2x_last_stream_file = nullptr;
 int _get_stream_buffer_pointers(FILE* stream, char** base, char** ptr, size_t* count) {
     static thread_local char buf[8192];
@@ -805,6 +846,18 @@ int _wcsicmp(const WCHAR* string1, const WCHAR* string2) {
     }
     if (*string1 == *string2) return 0;
     return (*string1 < *string2) ? -1 : 1;
+}
+
+int _wcsnicmp(const WCHAR* string1, const WCHAR* string2, size_t count) {
+    if (!count) return 0;
+    if (!string1 || !string2) return (string1 == string2) ? 0 : (string1 ? 1 : -1);
+    for (; count > 0; --count, ++string1, ++string2) {
+        WCHAR a = static_cast<WCHAR>(towlower(static_cast<wint_t>(*string1)));
+        WCHAR b = static_cast<WCHAR>(towlower(static_cast<wint_t>(*string2)));
+        if (a != b) return static_cast<int>(a) - static_cast<int>(b);
+        if (!a) break;
+    }
+    return 0;
 }
 
 int _stricmp(const char* s1, const char* s2) {
@@ -1475,10 +1528,9 @@ int __wgetmainargs(int* argc, char16_t*** argv, char16_t*** envp, int doWildCard
         g_wargc = cargc;
         g_wargv = (char16_t**)std::malloc((g_wargc + 1) * sizeof(char16_t*));
         for (int i = 0; i < g_wargc; ++i) {
-            const char* s = cargv[i];
-            size_t len = std::strlen(s);
-            char16_t* w = (char16_t*)std::malloc((len + 1) * sizeof(char16_t));
-            for (size_t j = 0; j <= len; ++j) w[j] = (char16_t)(unsigned char)s[j];
+            QString qs = QString::fromLocal8Bit(cargv[i]);
+            char16_t* w = (char16_t*)std::malloc((static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
+            std::memcpy(w, qs.utf16(), (static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
             g_wargv[i] = w;
         }
         g_wargv[g_wargc] = nullptr;
@@ -1486,10 +1538,9 @@ int __wgetmainargs(int* argc, char16_t*** argv, char16_t*** envp, int doWildCard
         while (environ && environ[envn]) ++envn;
         g_wenvp = (char16_t**)std::malloc((envn + 1) * sizeof(char16_t*));
         for (size_t i = 0; i < envn; ++i) {
-            const char* s = environ[i];
-            size_t len = std::strlen(s);
-            char16_t* w = (char16_t*)std::malloc((len + 1) * sizeof(char16_t));
-            for (size_t j = 0; j <= len; ++j) w[j] = (char16_t)(unsigned char)s[j];
+            QString qs = QString::fromLocal8Bit(environ[i]);
+            char16_t* w = (char16_t*)std::malloc((static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
+            std::memcpy(w, qs.utf16(), (static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
             g_wenvp[i] = w;
         }
         g_wenvp[envn] = nullptr;
@@ -1498,6 +1549,31 @@ int __wgetmainargs(int* argc, char16_t*** argv, char16_t*** envp, int doWildCard
     if (argv) *argv = g_wargv;
     if (envp) *envp = g_wenvp;
     return 0;
+}
+
+char16_t*** __p___wargv(void) {
+    static char16_t** g_wargvPtr = nullptr;
+    static char16_t*** g_ppWargv = &g_wargvPtr;
+    if (!g_wargvPtr) {
+        int argc = 0;
+        char16_t** argv = nullptr;
+        char16_t** envp = nullptr;
+        __wgetmainargs(&argc, &argv, &envp, 0, nullptr);
+        g_wargvPtr = argv;
+    }
+    return g_ppWargv;
+}
+
+char16_t** _get_initial_wide_environment(void) {
+    static char16_t** g_env = nullptr;
+    if (!g_env) {
+        int argc = 0;
+        char16_t** argv = nullptr;
+        char16_t** envp = nullptr;
+        __wgetmainargs(&argc, &argv, &envp, 0, nullptr);
+        g_env = envp;
+    }
+    return g_env;
 }
 
 // ---------------------------------------------------------------------------
@@ -1571,6 +1647,23 @@ int _wputenv_s(const char16_t* varname, const char16_t* value) {
     return (::setenv(k.c_str(), v.c_str(), 1) == 0) ? 0 : errno;
 }
 
+int _putenv(const char* envstring) {
+    if (!envstring) { errno = EINVAL; return -1; }
+    const char* eq = std::strchr(envstring, '=');
+    if (!eq || eq == envstring) { errno = EINVAL; return -1; }
+    std::string name(envstring, static_cast<size_t>(eq - envstring));
+    std::string value(eq + 1);
+    int rc;
+    if (value.empty()) {
+        rc = ::unsetenv(name.c_str());
+    } else {
+        rc = ::setenv(name.c_str(), value.c_str(), 1);
+    }
+    if (rc != 0) return -1;
+    if (g_initenv) g_initenv = environ;
+    return 0;
+}
+
 char16_t* _wgetcwd(char16_t* buffer, int maxlen) {
     char buf[PATH_MAX];
     if (!::getcwd(buf, sizeof(buf))) return nullptr;
@@ -1585,6 +1678,43 @@ char16_t* _wgetcwd(char16_t* buffer, int maxlen) {
     }
     if (len + 1 > maxlen) { errno = ERANGE; return nullptr; }
     std::memcpy(buffer, cur.utf16(), static_cast<size_t>(len + 1) * sizeof(char16_t));
+    return buffer;
+}
+
+char16_t* _wfullpath(char16_t* absPath, const char16_t* relPath, size_t maxLength) {
+    if (!relPath || relPath[0] == 0) {
+        return _wgetcwd(absPath, static_cast<int>(maxLength ? maxLength : 260));
+    }
+
+    bool allocated = false;
+    size_t capacity = maxLength ? maxLength : 260;
+    char16_t* buffer = absPath;
+    if (!buffer) {
+        buffer = static_cast<char16_t*>(std::malloc(capacity * sizeof(char16_t)));
+        if (!buffer) { errno = ENOMEM; return nullptr; }
+        allocated = true;
+    }
+
+    QString rel = QString::fromUtf16(relPath);
+    QString posix = w2xWindowsPathToPosix(rel);
+    QString out;
+    try {
+        std::filesystem::path p(posix.toUtf8().constData());
+        std::filesystem::path abs = std::filesystem::absolute(p).lexically_normal();
+        out = QString::fromUtf8(abs.string().c_str());
+    } catch (const std::exception&) {
+        if (allocated) std::free(buffer);
+        errno = EINVAL;
+        return nullptr;
+    }
+
+    size_t len = static_cast<size_t>(out.length());
+    if (len + 1 > capacity) {
+        if (allocated) std::free(buffer);
+        errno = ERANGE;
+        return nullptr;
+    }
+    std::memcpy(buffer, out.utf16(), (len + 1) * sizeof(char16_t));
     return buffer;
 }
 
@@ -1664,6 +1794,12 @@ short _dclass(double x) {
         case FP_ZERO:
         default:           return 0;
     }
+}
+
+int _dsign(double x) {
+    union { double d; unsigned long long i; } u;
+    u.d = x;
+    return static_cast<int>((u.i >> 48) & 0x8000ULL);
 }
 
 intptr_t _cwait(int* termstat, intptr_t procHandle, int action) {
