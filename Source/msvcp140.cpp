@@ -684,6 +684,15 @@ void w2x_ims_ios_ctor_c(void* self) {
     s->flags = 0x882;
     s->fill = (long long)' ';
 }
+void w2x_ims_ios_base_ctor_c(void* self) {
+    MsStream* s = asStream(self);
+    std::memset(s, 0, sizeof(MsStream));
+    s->flags = 0x201;            // skipws | dec
+    s->fill = (long long)' ';
+}
+void w2x_ims_ios_base_dtor_c(void* self) {
+    (void)self;
+}
 void w2x_ims_ios_init_c(void* self, void* sb, unsigned char isStd) {
     (void)isStd;
     MsStream* s = asStream(self);
@@ -744,6 +753,32 @@ void* w2x_ims_ostream_puti_c(void* self, int value) {
     w2x_mscp_xsputn_c(s->rdbuf, tmp, n);
     return self;
 }
+void* w2x_ims_ostream_putu_c(void* self, unsigned int value) {
+    MsStream* s = asStream(self);
+    if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
+        s->state |= kIosFail;
+        return self;
+    }
+    char tmp[40];
+    int n = std::snprintf(tmp, sizeof(tmp), "%u", value);
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(tmp)) n = (int)sizeof(tmp) - 1;
+    w2x_mscp_xsputn_c(s->rdbuf, tmp, n);
+    return self;
+}
+void* w2x_ims_ostream_putj_c(void* self, long long value) {
+    MsStream* s = asStream(self);
+    if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
+        s->state |= kIosFail;
+        return self;
+    }
+    char tmp[40];
+    int n = std::snprintf(tmp, sizeof(tmp), "%lld", value);
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(tmp)) n = (int)sizeof(tmp) - 1;
+    w2x_mscp_xsputn_c(s->rdbuf, tmp, n);
+    return self;
+}
 void* w2x_ims_ostream_putk_c(void* self, unsigned long long value) {
     MsStream* s = asStream(self);
     if (!s->rdbuf || (s->state & (kIosFail | kIosBad))) {
@@ -782,6 +817,9 @@ void w2x_ims_istream_ctor_c(void* self, void* sb, unsigned char isStd) {
     asStream(iosSelf)->rdbuf = sb;
 }
 void w2x_ims_istream_dtor_c(void* self) { w2x_ims_ios_dtor_c(self); }
+void w2x_ims_iostream_ctor_c(void* self, void* sb) {
+    w2x_ims_ostream_ctor_c(self, sb, 0);
+}
 
 // codecvt<char,char,Mbstatet>
 int w2x_ims_codecvt_in_c(void* mbstate, const char* from,
@@ -1459,6 +1497,8 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?_Throw_Cpp_error@std@@YAXH@Z", (void*)&w2x_ims_throw_cpp_error_w },
     { "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z", (void*)&w2x_ims_fiopen_w },
     // basic_ios<char>
+    { "??0ios_base@std@@IEAA@XZ", (void*)&w2x_ims_ios_base_ctor_c },
+    { "??1ios_base@std@@UEAA@XZ", (void*)&w2x_ims_ios_base_dtor_c },
     { "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ", (void*)&w2x_ims_ios_ctor_c },
     { "?init@?$basic_ios@DU?$char_traits@D@std@@@std@@IEAAXPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@_N@Z", (void*)&w2x_ims_ios_init_c },
     { "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_ios_dtor_c },
@@ -1476,10 +1516,13 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ", (void*)&w2x_ims_ostream_osfx_c },
     { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z", (void*)&w2x_ims_ostream_puti_c },
     { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z", (void*)&w2x_ims_ostream_putk_c },
+    { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z", (void*)&w2x_ims_ostream_putu_c },
+    { "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z", (void*)&w2x_ims_ostream_putj_c },
     { "?write@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEBD_J@Z", (void*)&w2x_ims_ostream_write_c },
     { "?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ", (void*)&w2x_ims_ostream_flush_c },
     // basic_istream<char>
     { "??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z", (void*)&w2x_ims_istream_ctor_c },
+    { "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z", (void*)&w2x_ims_iostream_ctor_c },
     { "??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ", (void*)&w2x_ims_istream_dtor_c },
     // basic_streambuf<char> accessors
     { "?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ", (void*)&w2x_ims_showmanyc_c },

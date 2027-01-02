@@ -641,6 +641,10 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     }
 
     void* sym = dlsym(h, funcName.c_str());
+    if (!sym) {
+        std::string k32 = w2xApiSetPsapiK32Name(dllName, funcName);
+        if (!k32.empty()) sym = dlsym(h, k32.c_str());
+    }
     if (!sym) sym = tryMsvcp140Resolve(funcName.c_str());
     if (!sym) {
         recordUnresolvedNativeImport(dllName, funcName);
@@ -851,8 +855,16 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
             }
 
             void* sym = ml.handle ? dlsym(ml.handle, fn.name.c_str()) : nullptr;
+            if (!sym) {
+                std::string k32 = w2xApiSetPsapiK32Name(mod.dllName, fn.name);
+                if (!k32.empty() && ml.handle) sym = dlsym(ml.handle, k32.c_str());
+            }
             if (!sym && haveAggregate) {
                 sym = dlsym(aggregateHandle, fn.name.c_str());
+            }
+            if (!sym && haveAggregate) {
+                std::string k32 = w2xApiSetPsapiK32Name(mod.dllName, fn.name);
+                if (!k32.empty()) sym = dlsym(aggregateHandle, k32.c_str());
             }
             if (!sym) {
                 sym = tryMsvcp140Resolve(fn.name.c_str());

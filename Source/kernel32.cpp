@@ -1517,9 +1517,17 @@ static void* resolveFromWin32So(void* soHandle, const std::string& lowBase,
 
     if (!sysv && !byOrdinal && soHandle) {
         sysv = dlsym(soHandle, funcName);
+        if (!sysv) {
+            std::string k32 = w2xApiSetPsapiK32Name(lowBase, funcName);
+            if (!k32.empty()) sysv = dlsym(soHandle, k32.c_str());
+        }
     }
     if (!sysv && !byOrdinal) {
         sysv = dlsym(RTLD_DEFAULT, funcName);
+        if (!sysv) {
+            std::string k32 = w2xApiSetPsapiK32Name(lowBase, funcName);
+            if (!k32.empty()) sysv = dlsym(RTLD_DEFAULT, k32.c_str());
+        }
     }
     return sysv;
 }
