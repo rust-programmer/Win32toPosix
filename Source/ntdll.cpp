@@ -1,6 +1,7 @@
 #include "windows.h"
 #include "win32_path.hh"
 #include "runtime/pe_dll.hh"
+#include "runtime/nt_raise_hard_error.hh"
 
 #include <QString>
 #include <cstdint>
@@ -401,6 +402,11 @@ int32_t NtMapViewOfSection(void* SectionHandle, void* ProcessHandle, void** Base
 int32_t NtRaiseHardError(int32_t ErrorStatus, uint32_t NumberOfParameters,
                           uint32_t UnicodeStringParameterMask, uintptr_t* Parameters,
                           uint32_t ValidResponseOptions, uint32_t* Response) {
+    if (!w2xAllowNtRaiseHardError()) {
+        return w2xNtRaiseHardErrorBlocked(ErrorStatus, NumberOfParameters,
+                                          UnicodeStringParameterMask, Parameters,
+                                          ValidResponseOptions, Response);
+    }
     (void)NumberOfParameters; (void)UnicodeStringParameterMask;
     (void)Parameters; (void)ValidResponseOptions;
     if (Response) *Response = 0;

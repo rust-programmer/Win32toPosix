@@ -3181,6 +3181,7 @@ DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
 DWORD WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, BOOL bWaitAll, DWORD dwMilliseconds);
 
 DWORD GetCurrentProcessId(void);
+BOOL SetPriorityClass(HANDLE hProcess, DWORD dwPriorityClass);
 DWORD GetCurrentThreadId(void);
 void GetSystemTimeAsFileTime(FILETIME* lpSystemTimeAsFileTime);
 BOOL FileTimeToSystemTime(const FILETIME* lpFileTime, LPSYSTEMTIME lpSystemTime);
@@ -3444,6 +3445,14 @@ int __stdio_common_vswprintf_s(unsigned long long options, WCHAR* buffer,
                                size_t bufferCount, const WCHAR* format,
                                _locale_t locale, void* args);
 int* __p__commode(void);
+int* __p__fmode(void);
+char*** __p___initenv(void);
+FILE* __iob_func(void);
+int ___mb_cur_max_func(void);
+int _scwprintf(const WCHAR* format, ...);
+extern int _fmode;
+extern unsigned int _commode;
+extern char** __initenv;
 
 // Universal CRT time api (api-ms-win-crt-time-l1-1-0.dll)
 long long _time64(long long* timer);

@@ -1577,10 +1577,9 @@ static void* nativeDllImportResolver(const std::string& dllName,
         }
     }
 
-    // NtRaiseHardError panics the process: require three confirmations.
-    if (funcName == "NtRaiseHardError" && !w2xAllowNtRaiseHardError()) {
-        void* win64 = w2x::peDllWrapSysvForWindows((void*)&w2xNtRaiseHardErrorBlocked);
-        return win64 ? win64 : (void*)&w2xNtRaiseHardErrorBlocked;
+    // NtRaiseHardError asks its three confirmations when it is called.
+    if (funcName == "NtRaiseHardError") {
+        w2xWarnNtRaiseHardErrorImport();
     }
 
     // 2. Win32toPosix .so implementation.
@@ -1597,7 +1596,8 @@ static void* nativeDllImportResolver(const std::string& dllName,
     // be returned as their address, not wrapped as callable functions.
     if (funcName == "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
         funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
-        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") {
+        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA" ||
+        funcName == "_fmode" || funcName == "_commode" || funcName == "__initenv") {
         return sysv;
     }
 
@@ -1769,14 +1769,16 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
     } else if (!byOrdinal && strstr(lpProcName, "PostCObject")) {
     }
     if (symbol && !byOrdinal && lpProcName &&
-        std::strcmp(lpProcName, "NtRaiseHardError") == 0 &&
-        !w2xAllowNtRaiseHardError()) {
-        symbol = (void*)&w2xNtRaiseHardErrorBlocked;
+        std::strcmp(lpProcName, "NtRaiseHardError") == 0) {
+        w2xWarnNtRaiseHardErrorImport();
     }
     if (symbol && callerIsWin64 &&
         !(lpProcName && (std::strcmp(lpProcName, "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A") == 0 ||
                          std::strcmp(lpProcName, "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A") == 0 ||
-                         std::strcmp(lpProcName, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") == 0))) {
+                         std::strcmp(lpProcName, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") == 0 ||
+                         std::strcmp(lpProcName, "_fmode") == 0 ||
+                         std::strcmp(lpProcName, "_commode") == 0 ||
+                         std::strcmp(lpProcName, "__initenv") == 0))) {
         void* win64 = w2x::peDllWrapSysvForWindows(symbol);
         if (win64) return (FARPROC)win64;
     }
@@ -7882,6 +7884,26 @@ static pid_t w2xThreadTid(void* hThread) {
     // OpenThread returns the Linux thread id as a pseudo handle.
     intptr_t v = reinterpret_cast<intptr_t>(hThread);
     return v > 0 ? static_cast<pid_t>(v) : 0;
+}
+
+BOOL SetPriorityClass(HANDLE hProcess, DWORD dwPriorityClass) {
+    DWORD pid = GetProcessId(hProcess);
+    if (!pid) { SetLastError(6); return FALSE; }
+    int niceVal;
+    switch (dwPriorityClass) {
+        case 0x00000040: niceVal = 19;  break; // IDLE_PRIORITY_CLASS
+        case 0x00004000: niceVal = 10;  break; // BELOW_NORMAL_PRIORITY_CLASS
+        case 0x00000020: niceVal = 0;   break; // NORMAL_PRIORITY_CLASS
+        case 0x00008000: niceVal = -5;  break; // ABOVE_NORMAL_PRIORITY_CLASS
+        case 0x00000080: niceVal = -10; break; // HIGH_PRIORITY_CLASS
+        case 0x00000100: niceVal = -20; break; // REALTIME_PRIORITY_CLASS
+        default: SetLastError(87); return FALSE;
+    }
+    if (setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceVal) != 0) {
+        SetLastError(errno == EPERM ? 5 : 87);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 BOOL SetThreadPriority(void* hThread, int nPriority) {

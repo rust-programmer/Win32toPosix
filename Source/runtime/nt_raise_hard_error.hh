@@ -6,14 +6,26 @@
 #include <cstring>
 
 // NtRaiseHardError is Windows' road to a blue screen. Here it triggers a
-// Linux kernel panic. Because a malicious or buggy app can import it, warn
-// loudly and require three separate confirmations before allowing it.
+// Linux kernel panic. Warn when an app imports or looks up the function; the
+// three confirmations are asked when the function is actually called.
+inline void w2xWarnNtRaiseHardErrorImport() {
+    static bool warned = false;
+    if (warned) return;
+    warned = true;
+    std::fprintf(stderr,
+        "\n[win32toposix] DANGER: this application uses NtRaiseHardError.\n"
+        "[win32toposix] On Windows this function stops the whole system (blue screen).\n"
+        "[win32toposix] On Linux it triggers a kernel panic (the Linux blue screen).\n"
+        "[win32toposix] You must confirm three warnings when the function is called.\n");
+    std::fflush(stderr);
+}
+
 inline bool w2xAllowNtRaiseHardError() {
     static int decision = 0; // 0 = not asked, 1 = allowed, -1 = blocked
     if (decision != 0) return decision > 0;
 
     std::fprintf(stderr,
-        "\n[win32toposix] DANGER: this application imports NtRaiseHardError.\n"
+        "\n[win32toposix] DANGER: NtRaiseHardError is being called.\n"
         "[win32toposix] On Windows this function stops the whole system (blue screen).\n"
         "[win32toposix] On Linux it triggers a kernel panic (the Linux blue screen).\n"
         "[win32toposix] If you refuse, the function is blocked and the app continues.\n");
@@ -63,7 +75,7 @@ inline bool w2xAllowNtRaiseHardError() {
     return true;
 }
 
-// Safe replacement bound when the user declines: returns STATUS_NOT_IMPLEMENTED.
+// Safe replacement when the user declines: returns STATUS_NOT_IMPLEMENTED.
 inline int32_t w2xNtRaiseHardErrorBlocked(int32_t, uint32_t, uint32_t, uintptr_t*,
                                           uint32_t, uint32_t*) {
     std::fprintf(stderr,

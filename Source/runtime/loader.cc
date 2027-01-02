@@ -546,12 +546,8 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
         return win64 ? win64 : (void*)unresolvedImportStub;
     }
 
-    // NtRaiseHardError panics the process; require three confirmations and
-    // otherwise bind a safe stub that reports STATUS_NOT_IMPLEMENTED.
-    if (funcName == "NtRaiseHardError" && !w2xAllowNtRaiseHardError()) {
-        void* win64 = w2x::peDllWrapSysvForWindows((void*)&w2xNtRaiseHardErrorBlocked);
-        return win64 ? win64 : (void*)&w2xNtRaiseHardErrorBlocked;
-    }
+    // NtRaiseHardError asks its three confirmations when it is called, so only
+    // warn here; the real implementation handles the confirmation.
 
     // Exports of another mapped native Windows DLL (e.g. plugin DLLs importing
     // flutter_windows.dll) come from that DLL's PE export table. Those
@@ -665,7 +661,8 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     bool isDataSymbol =
         funcName == "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
         funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
-        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA";
+        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA" ||
+        funcName == "_fmode" || funcName == "_commode" || funcName == "__initenv";
     if (isDataSymbol) {
         return sym;
     }
@@ -831,8 +828,8 @@ VerifyResult verifyModules(const std::vector<w2x::ImportedModule>& modules,
 
         for (const auto& fn : mod.functions) {
             if (!fn.byOrdinal && fn.name == "NtRaiseHardError") {
-                // Ask the user before this dangerous import is allowed.
-                w2xAllowNtRaiseHardError();
+                // Warn on import; the confirmations are asked at call time.
+                w2xWarnNtRaiseHardErrorImport();
             }
             if (fn.byOrdinal) {
                 const char* mapped = ordinalImportName(mod.dllName, fn.ordinal);

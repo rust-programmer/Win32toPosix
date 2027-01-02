@@ -14,6 +14,7 @@ inline std::string w2xApiSetAlias(const std::string& dllName) {
     for (char& c : base) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
     if (base.rfind("api-ms-win-crt-", 0) == 0) return "libucrtbase.so";
+    if (base == "msvcrt" || base == "ucrtbase") return "libucrtbase.so";
     if (base.rfind("api-ms-win-appmodel-runtime-", 0) == 0)
         return "libapi-ms-win-appmodel-runtime-l1-1-2.so";
     if (base.rfind("api-ms-win-core-", 0) == 0) {

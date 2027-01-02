@@ -467,6 +467,10 @@ int* _get_mb_cur_max(void) {
     return &g_mbCurMax;
 }
 
+int ___mb_cur_max_func(void) {
+    return MB_CUR_MAX;
+}
+
 char* setlocale(int category, const char* locale) {
     return ::setlocale(category, locale);
 }
@@ -929,9 +933,10 @@ WCHAR* wcstok_s(WCHAR* str, const WCHAR* delim, WCHAR** context) {
 // Universal CRT stdio api (api-ms-win-crt-stdio-l1-1-0.dll)
 // ---------------------------------------------------------------------------
 
+int _fmode = 0x4000; // _O_TEXT
+
 void _set_fmode(int mode) {
-    static int g_fmode = 0;
-    g_fmode = mode;
+    _fmode = mode;
 }
 
 int _fseeki64(FILE* stream, long long offset, int origin) {
@@ -1474,9 +1479,10 @@ int __stdio_common_vsnwprintf_s(unsigned long long options, WCHAR* buffer,
     return static_cast<int>(textLen);
 }
 
+unsigned int _commode = 0;
+
 int* __p__commode(void) {
-    static int g_commode = 0;
-    return &g_commode;
+    return reinterpret_cast<int*>(&_commode);
 }
 
 // ----------------------------------------------------------------
@@ -1490,8 +1496,7 @@ void __set_app_type(int type) {
 }
 
 int* __p__fmode(void) {
-    static int g_fmode = 0x4000; // _O_TEXT
-    return &g_fmode;
+    return &_fmode;
 }
 
 FILE* __p__iob(void) {
@@ -1506,10 +1511,35 @@ FILE* __p__iob(void) {
     return iob;
 }
 
-static char** g_initenv = nullptr;
+FILE* __iob_func(void) {
+    return __p__iob();
+}
+
+char** __initenv = nullptr;
 char*** __p___initenv(void) {
-    if (!g_initenv) g_initenv = environ;
-    return &g_initenv;
+    if (!__initenv) __initenv = environ;
+    return &__initenv;
+}
+
+int _scwprintf(const WCHAR* format, ...) {
+    if (!format) return -1;
+    std::wstring wfmt;
+    for (const WCHAR* p = format; *p; ++p) wfmt.push_back(static_cast<wchar_t>(*p));
+    va_list ap;
+    va_start(ap, format);
+    std::vector<wchar_t> buf(256);
+    int len = -1;
+    for (;;) {
+        va_list ap2;
+        va_copy(ap2, ap);
+        len = std::vswprintf(buf.data(), buf.size(), wfmt.c_str(), ap2);
+        va_end(ap2);
+        if (len >= 0 && static_cast<size_t>(len) < buf.size()) break;
+        if (buf.size() >= (static_cast<size_t>(1) << 20)) { len = -1; break; }
+        buf.resize(buf.size() * 2);
+    }
+    va_end(ap);
+    return len;
 }
 
 void _amsg_exit(int errnum) {
@@ -1589,7 +1619,7 @@ int __getmainargs(int* argc, char*** argv, char*** envp, int doWildCard, void* s
     if (argc) *argc = g_argc;
     if (argv) *argv = g_argv;
     if (envp) *envp = g_envp;
-    if (!g_initenv) g_initenv = environ;
+    if (!__initenv) __initenv = environ;
     return 0;
 }
 
@@ -1740,7 +1770,7 @@ int _putenv(const char* envstring) {
         rc = ::setenv(name.c_str(), value.c_str(), 1);
     }
     if (rc != 0) return -1;
-    if (g_initenv) g_initenv = environ;
+    if (!__initenv) __initenv = environ;
     return 0;
 }
 
