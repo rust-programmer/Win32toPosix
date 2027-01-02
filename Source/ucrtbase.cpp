@@ -1529,8 +1529,10 @@ int __wgetmainargs(int* argc, char16_t*** argv, char16_t*** envp, int doWildCard
         g_wargv = (char16_t**)std::malloc((g_wargc + 1) * sizeof(char16_t*));
         for (int i = 0; i < g_wargc; ++i) {
             QString qs = QString::fromLocal8Bit(cargv[i]);
-            char16_t* w = (char16_t*)std::malloc((static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
-            std::memcpy(w, qs.utf16(), (static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
+            size_t qlen = static_cast<size_t>(qs.length());
+            char16_t* w = (char16_t*)std::malloc((qlen + 1) * sizeof(char16_t));
+            std::memcpy(w, qs.utf16(), qlen * sizeof(char16_t));
+            w[qlen] = 0;
             g_wargv[i] = w;
         }
         g_wargv[g_wargc] = nullptr;
@@ -1539,8 +1541,10 @@ int __wgetmainargs(int* argc, char16_t*** argv, char16_t*** envp, int doWildCard
         g_wenvp = (char16_t**)std::malloc((envn + 1) * sizeof(char16_t*));
         for (size_t i = 0; i < envn; ++i) {
             QString qs = QString::fromLocal8Bit(environ[i]);
-            char16_t* w = (char16_t*)std::malloc((static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
-            std::memcpy(w, qs.utf16(), (static_cast<size_t>(qs.length()) + 1) * sizeof(char16_t));
+            size_t qlen = static_cast<size_t>(qs.length());
+            char16_t* w = (char16_t*)std::malloc((qlen + 1) * sizeof(char16_t));
+            std::memcpy(w, qs.utf16(), qlen * sizeof(char16_t));
+            w[qlen] = 0;
             g_wenvp[i] = w;
         }
         g_wenvp[envn] = nullptr;
@@ -1714,7 +1718,8 @@ char16_t* _wfullpath(char16_t* absPath, const char16_t* relPath, size_t maxLengt
         errno = ERANGE;
         return nullptr;
     }
-    std::memcpy(buffer, out.utf16(), (len + 1) * sizeof(char16_t));
+    std::memcpy(buffer, out.utf16(), len * sizeof(char16_t));
+    buffer[len] = 0;
     return buffer;
 }
 
