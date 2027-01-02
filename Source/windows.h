@@ -4382,6 +4382,8 @@ PVOID EncodePointer(PVOID Ptr);
 LONG UnhandledExceptionFilter(PEXCEPTION_POINTERS ExceptionInfo);
 BOOL IsProcessorFeaturePresent(DWORD ProcessorFeature);
 PVOID RtlPcToFileHeader(PVOID PcValue, PVOID* BaseOfImage);
+int32_t RtlAdjustPrivilege(uint32_t Privilege, uint8_t Enable, uint8_t CurrentThread,
+                           uint8_t* Enabled);
 
 // ---------------------------------------------------------------------------
 // ADVAPI32: process tokens and security descriptors

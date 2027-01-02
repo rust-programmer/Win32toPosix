@@ -507,6 +507,22 @@ int32_t NtAdjustPrivilegesToken(void* TokenHandle, unsigned char DisableAllPrivi
     return kStatusSuccess;
 }
 
+int32_t RtlAdjustPrivilege(uint32_t Privilege, uint8_t Enable, uint8_t CurrentThread,
+                           uint8_t* Enabled) {
+    (void)CurrentThread; // Linux has no process/thread token split here.
+    static std::mutex mtx;
+    static std::map<uint32_t, bool> enabledState;
+    bool previous = false;
+    {
+        std::lock_guard<std::mutex> lk(mtx);
+        auto it = enabledState.find(Privilege);
+        if (it != enabledState.end()) previous = it->second;
+        enabledState[Privilege] = (Enable != 0);
+    }
+    if (Enabled) *Enabled = previous ? 1 : 0;
+    return kStatusSuccess;
+}
+
 int32_t NtDuplicateObject(void* SourceProcessHandle, void* SourceHandle, void* TargetProcessHandle,
                           void** TargetHandle, uint32_t DesiredAccess, uint32_t HandleAttributes,
                           uint32_t Options) {
