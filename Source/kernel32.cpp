@@ -1366,6 +1366,8 @@ static void* openMappedSo(const std::string& dllName) {
     std::string soName;
     if (lowBase.rfind("api-ms-win-crt-", 0) == 0 || lowBase == "ucrtbase" || lowBase == "msvcrt") {
         soName = "libucrtbase.so";
+    } else if (lowBase.rfind("api-ms-win-core-winrt-", 0) == 0) {
+        soName = "libcombase.so";
     } else if (lowBase.rfind("api-ms-win-core-", 0) == 0) {
         soName = "libkernel32.so";
     } else {

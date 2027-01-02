@@ -710,6 +710,11 @@ void* peDllWrapSysvForWindows(void* sysvFunction) {
 }
 
 void* peDllCallableAddress(void* nativeAddress) {
+    if (!nativeAddress) return nullptr;
+    // Only addresses that really lie inside a mapped PE image use the
+    // Microsoft x64 ABI.  Ported .so symbols and already-created thunks are
+    // SysV-callable as-is and must not be wrapped a second time.
+    if (!peDllIsNativeAddress(nativeAddress)) return nativeAddress;
     std::string err;
     void* callable = sysvCallableFromWin64(nativeAddress, err);
     return callable ? callable : nativeAddress;

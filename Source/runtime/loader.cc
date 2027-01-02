@@ -305,6 +305,7 @@ std::string mapDllToSo(const std::string& dllName) {
 std::string crtApiSetAlias(const std::string& dllName) {
     std::string base = toLower(dllBaseName(dllName));
     if (base.rfind("api-ms-win-crt-", 0) == 0) return "libucrtbase.so";
+    if (base.rfind("api-ms-win-core-winrt-", 0) == 0) return "libcombase.so";
     return "";
 }
 

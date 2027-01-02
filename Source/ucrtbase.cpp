@@ -1324,6 +1324,19 @@ int __stdio_common_vfprintf(unsigned long long options, FILE* stream,
     return (written == text.size()) ? static_cast<int>(written) : -1;
 }
 
+int __stdio_common_vfwprintf_s(unsigned long long options, FILE* stream,
+                               const WCHAR* format, _locale_t locale, void* args) {
+    (void)options; (void)locale;
+    if (!stream || !format) { errno = EINVAL; return -1; }
+    QString text = w2xFormatWin64WPrintf(format, static_cast<const uint64_t*>(args));
+    QByteArray bytes = text.toUtf8();
+    if (!bytes.isEmpty()) {
+        size_t written = std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), stream);
+        if (written != static_cast<size_t>(bytes.size())) return -1;
+    }
+    return text.length();
+}
+
 int __stdio_common_vsprintf(unsigned long long options, char* buffer,
                             size_t bufferCount, const char* format,
                             _locale_t locale, void* args) {
@@ -1396,6 +1409,69 @@ int __stdio_common_vswprintf_s(unsigned long long options, WCHAR* buffer,
     }
     std::memcpy(buffer, text.utf16(), (len + 1) * sizeof(WCHAR));
     return static_cast<int>(len);
+}
+
+int __stdio_common_vsnprintf_s(unsigned long long options, char* buffer,
+                               size_t bufferCount, size_t maxCount,
+                               const char* format, _locale_t locale, void* args) {
+    (void)options; (void)locale;
+    if (!buffer || bufferCount == 0 || !format) {
+        if (buffer && bufferCount > 0) buffer[0] = '\0';
+        errno = EINVAL;
+        return -1;
+    }
+    std::string text = w2xFormatWin64Printf(format, static_cast<const uint64_t*>(args));
+
+    size_t len = bufferCount;
+    if (maxCount != static_cast<size_t>(-1) && len > maxCount + 1) {
+        len = maxCount + 1;
+    }
+    if (text.size() >= len) {
+        if (maxCount != static_cast<size_t>(-1) && maxCount > bufferCount) {
+            std::memset(buffer, 0, bufferCount);
+            errno = ERANGE;
+        } else {
+            size_t copy = len - 1;
+            if (copy > 0) std::memcpy(buffer, text.data(), copy);
+            buffer[copy] = '\0';
+        }
+        return -1;
+    }
+    std::memcpy(buffer, text.data(), text.size());
+    buffer[text.size()] = '\0';
+    return static_cast<int>(text.size());
+}
+
+int __stdio_common_vsnwprintf_s(unsigned long long options, WCHAR* buffer,
+                                size_t bufferCount, size_t maxCount,
+                                const WCHAR* format, _locale_t locale, void* args) {
+    (void)options; (void)locale;
+    if (!buffer || bufferCount == 0 || !format) {
+        if (buffer && bufferCount > 0) buffer[0] = 0;
+        errno = EINVAL;
+        return -1;
+    }
+    QString text = w2xFormatWin64WPrintf(format, static_cast<const uint64_t*>(args));
+    size_t textLen = static_cast<size_t>(text.length());
+
+    size_t len = bufferCount;
+    if (maxCount != static_cast<size_t>(-1) && len > maxCount + 1) {
+        len = maxCount + 1;
+    }
+    if (textLen >= len) {
+        if (maxCount != static_cast<size_t>(-1) && maxCount > bufferCount) {
+            std::memset(buffer, 0, bufferCount * sizeof(WCHAR));
+            errno = ERANGE;
+        } else {
+            size_t copy = len - 1;
+            if (copy > 0) std::memcpy(buffer, text.utf16(), copy * sizeof(WCHAR));
+            buffer[copy] = 0;
+        }
+        return -1;
+    }
+    std::memcpy(buffer, text.utf16(), textLen * sizeof(WCHAR));
+    buffer[textLen] = 0;
+    return static_cast<int>(textLen);
 }
 
 int* __p__commode(void) {
