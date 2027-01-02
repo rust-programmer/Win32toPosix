@@ -286,6 +286,30 @@ void ensureGuiApp() {
     QIcon icon = w2xExtractExeIcon();
     if (!icon.isNull()) {
         QApplication::setWindowIcon(icon);
+        // GNOME Shell (Ubuntu dock) matches a window to a .desktop entry to get
+        // its icon.  Use NoDisplay=true so the entry is not shown in the app
+        // list, but the dock can still find the icon by StartupWMClass.
+        QString cacheDir = QDir::homePath() + QStringLiteral("/.cache/win32toposix");
+        QDir().mkpath(cacheDir);
+        QString iconPath = cacheDir + QStringLiteral("/") + appName + QStringLiteral(".png");
+        icon.pixmap(256, 256).save(iconPath, "PNG");
+
+        QString appsDir = QDir::homePath() + QStringLiteral("/.local/share/applications");
+        QDir().mkpath(appsDir);
+        QString desktopPath = appsDir + QStringLiteral("/") + appName + QStringLiteral(".desktop");
+        QFile f(desktopPath);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream ts(&f);
+            ts << "[Desktop Entry]\n";
+            ts << "Type=Application\n";
+            ts << "Name=" << appName << "\n";
+            ts << "Exec=" << QCoreApplication::applicationFilePath() << " " << appPath << "\n";
+            ts << "Icon=" << iconPath << "\n";
+            ts << "StartupWMClass=" << appName << "\n";
+            ts << "NoDisplay=true\n";
+            ts << "Terminal=false\n";
+            f.close();
+        }
     }
 }
 
