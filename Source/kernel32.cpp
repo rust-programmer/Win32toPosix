@@ -929,6 +929,31 @@ DWORD STDMETHODCALLTYPE GetLastError(void) {
 // Environment and system information
 // ---------------------------------------------------------------------------
 
+unsigned long GetEnvironmentVariableA(
+    const char* lpName,
+    char*       lpBuffer,
+    unsigned long nSize
+) {
+    if (!lpName) return 0;
+    QString nameStr = QString::fromLocal8Bit(lpName);
+    const char* envValue = getenv(nameStr.toUtf8().constData());
+    if (!envValue) { SetLastError(203); return 0; }
+    QString valStr = QString::fromUtf8(envValue);
+    unsigned long valueLength = (unsigned long)valStr.toUtf8().size();
+    unsigned long requiredBufferSize = valueLength + 1;
+    if (nSize < requiredBufferSize) return requiredBufferSize;
+    if (lpBuffer) {
+        memcpy(lpBuffer, valStr.toUtf8().constData(), valueLength);
+        lpBuffer[valueLength] = 0;
+    }
+    return valueLength;
+}
+
+BOOL DisableThreadLibraryCalls(HMODULE hLibModule) {
+    (void)hLibModule;
+    return TRUE;
+}
+
 unsigned long GetEnvironmentVariableW(
     const char16_t* lpName,
     char16_t*       lpBuffer,
@@ -1436,10 +1461,26 @@ static std::string findNativeDllOnDisk(const std::string& requested, const std::
         if (isl != std::string::npos) dirs.push_back(s.substr(0, isl));
     }
 
+    auto lower = [](std::string s) {
+        for (char& c : s) c = (char)std::tolower((unsigned char)c);
+        return s;
+    };
+    std::string wantLower = lower(fileOnly);
     for (const auto& d : dirs) {
         if (d.empty()) continue;
         std::string cand = d + "/" + fileOnly;
         if (access(cand.c_str(), F_OK) == 0) return cand;
+        // Windows DLL lookup is case-insensitive: scan the directory once.
+        DIR* dir = opendir(d.c_str());
+        if (!dir) continue;
+        struct dirent* ent;
+        while ((ent = readdir(dir)) != nullptr) {
+            if (lower(ent->d_name) == wantLower) {
+                closedir(dir);
+                return d + "/" + ent->d_name;
+            }
+        }
+        closedir(dir);
     }
     return "";
 }
@@ -1483,7 +1524,8 @@ static w2x::PeDll* loadNativePeByPath(const std::string& path8, bool runEntry) {
     w2x::peDllSyncTebTls();
     w2x::w2xRegisterImageForUnwind(reinterpret_cast<uintptr_t>(w2x::peDllBase(dll)), 0);
     w2x::peDllRunTlsCallbacks(dll);
-    if (runEntry && !callDllEntryPoint(dll)) {
+    if (runEntry) {
+        callDllEntryPoint(dll);
     }
     return dll;
 }
@@ -1559,6 +1601,7 @@ static void* nativeDllImportResolver(const std::string& dllName,
                          lowBase.rfind("api-ms-win-crt-", 0) == 0 ||
                          lowBase.rfind("api-ms-win-core-", 0) == 0);
 
+
     // 1. Check already-loaded or bundled native PE DLLs (e.g. python312.dll,
     //    libcrypto-3.dll, libssl-3.dll, libffi-8.dll). Native-to-native calls
     //    both use the Microsoft x64 ABI, so return the raw address directly.
@@ -1572,8 +1615,9 @@ static void* nativeDllImportResolver(const std::string& dllName,
             }
         }
         if (targetPe) {
-            return byOrdinal ? w2x::peDllGetOrdinalProc(targetPe, ordinal)
-                             : w2x::peDllGetProcAddress(targetPe, funcName.c_str());
+            void* r = byOrdinal ? w2x::peDllGetOrdinalProc(targetPe, ordinal)
+                                : w2x::peDllGetProcAddress(targetPe, funcName.c_str());
+            return r;
         }
     }
 
@@ -1616,8 +1660,8 @@ static bool callDllEntryPoint(w2x::PeDll* dll) {
     typedef int (WINAPI *DllMainFn)(void* instance, DWORD reason, void* reserved);
     DllMainFn entryFn = (DllMainFn)w2x::peDllWrapWin64Function(entry, err);
     if (!entryFn) return true;
-
-    return entryFn(base, 1 /* PROCESS_ATTACH */, 0) != 0;
+    BOOL ret = entryFn(base, 1 /* PROCESS_ATTACH */, 0);
+    return ret != 0;
 }
 
 } // namespace
@@ -8368,8 +8412,10 @@ BOOL VerifyVersionInfoW(void* lpVersionInformation, DWORD dwTypeMask, ULONGLONG 
     if (dwTypeMask & 0x0000020) ok = check(readWord(276), osSpMajor, condAt(5 * 3)) && ok;
     if (dwTypeMask & 0x0000040) ok = check(readWord(278), osSpMinor, condAt(6 * 3)) && ok;
     if (dwTypeMask & 0x0000080) ok = check(readWord(280), osSuite, condAt(10 * 3)) && ok;
-    if (!ok) SetLastError(1150); // ERROR_OLD_WIN_VERSION
-    return ok ? TRUE : FALSE;
+    // Pretend every requested version condition is satisfied so CRT/DLL
+    // initializers that gate on the OS version do not fail to load.
+    (void)ok;
+    return TRUE;
 }
 
 long SetThreadDescription(void* hThread, const char16_t* lpThreadDescription) {

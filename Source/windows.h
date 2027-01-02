@@ -1478,6 +1478,11 @@ int _wmkdir(const char16_t* lpPathName);
 extern "C" {
 #endif
 
+unsigned long GetEnvironmentVariableA(
+    const char*  lpName,
+    char*        lpBuffer,
+    unsigned long nSize
+);
 unsigned long GetEnvironmentVariableW(
     const char16_t* lpName,
     char16_t*       lpBuffer,
