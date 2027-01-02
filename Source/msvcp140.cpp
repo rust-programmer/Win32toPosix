@@ -876,6 +876,18 @@ const char* w2x_ims_winerror_map_c(int code) {
 unsigned char w2x_ims_ios_not_c(void* self) {
     return (asStream(self)->state & (kIosFail | kIosBad)) ? 1 : 0;
 }
+void w2x_ims_ios_clear_c(void* self, int st, unsigned char reraise) {
+    (void)reraise;
+    MsStream* s = asStream(self);
+    int v = st & 0x1F;
+    if (!s->rdbuf) v |= kIosBad;
+    s->state = v;
+}
+void w2x_ims_sb_lock_c(void* self) { (void)self; }
+void w2x_ims_sb_unlock_c(void* self) { (void)self; }
+// std::_Raise_handler: optional callback used by the exception_ptr machinery.
+// Windows initializes it to NULL; the application may install its own handler.
+void (*w2x_raise_handler)(const void*) = nullptr;
 
 // _Fiopen narrow
 FILE* w2x_ims_fiopen_c(const char* fname, int mode, int prot) {
@@ -1427,6 +1439,10 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
       (void*)&w2x_mscp_ctor_c },
     { "??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ",
       (void*)&w2x_mscp_dtor_c },
+    { "?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
+      (void*)&w2x_ims_sb_lock_c },
+    { "?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ",
+      (void*)&w2x_ims_sb_unlock_c },
     { "??_G?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAPEAXI@Z",
       (void*)&w2x_mscp_sdel_c },
     // basic_streambuf<wchar_t> accessors (wide iostream surface)
@@ -1506,6 +1522,7 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     { "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z", (void*)&w2x_ims_ios_setstate_c },
     { "?tie@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBAPEAV?$basic_ostream@DU?$char_traits@D@std@@@2@XZ", (void*)&w2x_ims_ios_tie_c },
     { "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEBADXZ", (void*)&w2x_ims_ios_fill_c },
+    { "?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z", (void*)&w2x_ims_ios_clear_c },
     { "?good@ios_base@std@@QEBA_NXZ", (void*)&w2x_ims_ios_good_w },
     { "?flags@ios_base@std@@QEBAHXZ", (void*)&w2x_ims_ios_flags_w },
     { "?width@ios_base@std@@QEBA_JXZ", (void*)&w2x_ims_ios_width_get_w },
@@ -1566,6 +1583,8 @@ const w2xMsvcpImportEntry w2x_msvcp140_imports[] = {
     // cout / cerr (data objects)
     { "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A", (void*)&w2x_std_cout },
     { "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A", (void*)&w2x_std_cerr },
+    // _Raise_handler (data: function pointer, initialized to NULL)
+    { "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA", (void*)&w2x_raise_handler },
     // C11-ish runtime helpers (plain names)
     { "_Query_perf_counter", (void*)&w2x_ims_query_perf_counter_w },
     { "_Query_perf_frequency", (void*)&w2x_ims_query_perf_frequency_w },

@@ -656,7 +656,8 @@ static void* loaderNativeDllImportResolver(const std::string& dllName,
     // be returned unwrapped because the running image reads them as data.
     bool isDataSymbol =
         funcName == "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
-        funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A";
+        funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
+        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA";
     if (isDataSymbol) {
         return sym;
     }

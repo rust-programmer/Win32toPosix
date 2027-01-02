@@ -1586,6 +1586,14 @@ static void* nativeDllImportResolver(const std::string& dllName,
         return stubWin64 ? stubWin64 : (void*)&w2xMissingImportStub;
     }
 
+    // Global data objects (std::cout, std::cerr, std::_Raise_handler, ...) must
+    // be returned as their address, not wrapped as callable functions.
+    if (funcName == "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
+        funcName == "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A" ||
+        funcName == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") {
+        return sysv;
+    }
+
     void* win64Callable = w2x::peDllWrapSysvForWindows(sysv);
     return win64Callable ? win64Callable : sysv;
 }
@@ -1753,7 +1761,10 @@ FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
 
     } else if (!byOrdinal && strstr(lpProcName, "PostCObject")) {
     }
-    if (symbol && callerIsWin64) {
+    if (symbol && callerIsWin64 &&
+        !(lpProcName && (std::strcmp(lpProcName, "?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A") == 0 ||
+                         std::strcmp(lpProcName, "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A") == 0 ||
+                         std::strcmp(lpProcName, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") == 0))) {
         void* win64 = w2x::peDllWrapSysvForWindows(symbol);
         if (win64) return (FARPROC)win64;
     }
