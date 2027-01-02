@@ -41,6 +41,8 @@
 
 extern "C" {
 
+static FILE* w2xResolveLegacyFile(FILE* f);
+
 // ---------------------------------------------------------------------------
 // itoa
 // ---------------------------------------------------------------------------
@@ -941,7 +943,7 @@ void _set_fmode(int mode) {
 
 int _fseeki64(FILE* stream, long long offset, int origin) {
     if (!stream) return -1;
-    return fseeko(stream, (off_t)offset, origin);
+    return fseeko(w2xResolveLegacyFile(stream), (off_t)offset, origin);
 }
 
 int __stdio_common_vswprintf_s(unsigned long long options, WCHAR* buffer,
@@ -1043,7 +1045,7 @@ long _lseek(int fd, long offset, int origin) { return static_cast<long>(::lseek(
 long long _lseeki64(int fd, long long offset, int origin) { return static_cast<long long>(::lseek64(fd, offset, origin)); }
 int _dup(int fd) { return ::dup(fd); }
 int _dup2(int fd1, int fd2) { return ::dup2(fd1, fd2) < 0 ? -1 : 0; }
-int _fileno(FILE* stream) { return stream ? ::fileno(stream) : -1; }
+int _fileno(FILE* stream) { return stream ? ::fileno(w2xResolveLegacyFile(stream)) : -1; }
 int _commit(int fd) { return ::fsync(fd); }
 int _isatty(int fd) { return ::isatty(fd); }
 int _setmode(int fd, int mode) { (void)fd; (void)mode; return 0x8000; /* _O_BINARY */ }
@@ -1325,7 +1327,7 @@ int __stdio_common_vfprintf(unsigned long long options, FILE* stream,
     (void)options; (void)locale;
     if (!stream || !format) return -1;
     std::string text = w2xFormatWin64Printf(format, static_cast<const uint64_t*>(args));
-    size_t written = std::fwrite(text.data(), 1, text.size(), stream);
+    size_t written = std::fwrite(text.data(), 1, text.size(), w2xResolveLegacyFile(stream));
     return (written == text.size()) ? static_cast<int>(written) : -1;
 }
 
@@ -1336,7 +1338,7 @@ int __stdio_common_vfwprintf_s(unsigned long long options, FILE* stream,
     QString text = w2xFormatWin64WPrintf(format, static_cast<const uint64_t*>(args));
     QByteArray bytes = text.toUtf8();
     if (!bytes.isEmpty()) {
-        size_t written = std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), stream);
+        size_t written = std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), w2xResolveLegacyFile(stream));
         if (written != static_cast<size_t>(bytes.size())) return -1;
     }
     return text.length();
@@ -1499,20 +1501,193 @@ int* __p__fmode(void) {
     return &_fmode;
 }
 
+// Legacy msvcrt _iob[] has 48-byte (x64) _iobuf entries. Native callers index
+// it as `_iob[n]`, so we must not expose glibc FILE objects (216 bytes) or
+// copied FILE structs (copying a glibc FILE copies its lock and deadlocks).
+// Return a real 48-byte-stride array and translate its slots to the real
+// streams inside every stdio wrapper.
+alignas(16) unsigned char w2xLegacyIob[3][48];
+
+static FILE* w2xResolveLegacyFile(FILE* f) {
+    if (f == reinterpret_cast<FILE*>(w2xLegacyIob[0])) return stdin;
+    if (f == reinterpret_cast<FILE*>(w2xLegacyIob[1])) return stdout;
+    if (f == reinterpret_cast<FILE*>(w2xLegacyIob[2])) return stderr;
+    return f;
+}
+
 FILE* __p__iob(void) {
-    static FILE iob[3];
-    static bool init = false;
-    if (!init) {
-        init = true;
-        iob[0] = *stdin;
-        iob[1] = *stdout;
-        iob[2] = *stderr;
-    }
-    return iob;
+    return reinterpret_cast<FILE*>(w2xLegacyIob);
 }
 
 FILE* __iob_func(void) {
     return __p__iob();
+}
+
+// stdio entry points that may receive a legacy _iob slot. Forward to glibc
+// through RTLD_NEXT after translating the stream.
+int setvbuf(FILE* stream, char* buffer, int mode, size_t size) {
+    typedef int (*Fn)(FILE*, char*, int, size_t);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "setvbuf"));
+    return real ? real(w2xResolveLegacyFile(stream), buffer, mode, size) : -1;
+}
+
+int vfprintf(FILE* stream, const char* format, va_list args) {
+    typedef int (*Fn)(FILE*, const char*, va_list);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "vfprintf"));
+    return real ? real(w2xResolveLegacyFile(stream), format, args) : -1;
+}
+
+int fprintf(FILE* stream, const char* format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    int r = vfprintf(stream, format, ap);
+    va_end(ap);
+    return r;
+}
+
+int fflush(FILE* stream) {
+    typedef int (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fflush"));
+    if (real) return real(w2xResolveLegacyFile(stream));
+    static Fn realPure = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fflush_unlocked"));
+    if (!realPure) return -1;
+    if (stream) return realPure(w2xResolveLegacyFile(stream));
+    if (stdin) realPure(stdin);
+    realPure(stdout);
+    realPure(stderr);
+    return 0;
+}
+
+int fputs(const char* s, FILE* stream) {
+    typedef int (*Fn)(const char*, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fputs"));
+    return real ? real(s, w2xResolveLegacyFile(stream)) : -1;
+}
+
+int fputc(int c, FILE* stream) {
+    typedef int (*Fn)(int, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fputc"));
+    return real ? real(c, w2xResolveLegacyFile(stream)) : -1;
+}
+
+#undef putc
+int putc(int c, FILE* stream) { return fputc(c, stream); }
+int putchar(int c) { return fputc(c, stdout); }
+
+size_t fwrite(const void* ptr, size_t size, size_t n, FILE* stream) {
+    typedef size_t (*Fn)(const void*, size_t, size_t, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fwrite"));
+    return real ? real(ptr, size, n, w2xResolveLegacyFile(stream)) : 0;
+}
+
+size_t fread(void* ptr, size_t size, size_t n, FILE* stream) {
+    typedef size_t (*Fn)(void*, size_t, size_t, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fread"));
+    return real ? real(ptr, size, n, w2xResolveLegacyFile(stream)) : 0;
+}
+
+char* fgets(char* s, int n, FILE* stream) {
+    typedef char* (*Fn)(char*, int, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fgets"));
+    return real ? real(s, n, w2xResolveLegacyFile(stream)) : nullptr;
+}
+
+int fgetc(FILE* stream) {
+    typedef int (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fgetc"));
+    return real ? real(w2xResolveLegacyFile(stream)) : -1;
+}
+
+#undef getc
+int getc(FILE* stream) { return fgetc(stream); }
+int getchar(void) { return fgetc(stdin); }
+
+int feof(FILE* stream) {
+    typedef int (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "feof"));
+    return real ? real(w2xResolveLegacyFile(stream)) : 0;
+}
+
+int ferror(FILE* stream) {
+    typedef int (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ferror"));
+    return real ? real(w2xResolveLegacyFile(stream)) : 0;
+}
+
+void clearerr(FILE* stream) {
+    typedef void (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "clearerr"));
+    if (real) real(w2xResolveLegacyFile(stream));
+}
+
+int ungetc(int c, FILE* stream) {
+    typedef int (*Fn)(int, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ungetc"));
+    return real ? real(c, w2xResolveLegacyFile(stream)) : -1;
+}
+
+int fseek(FILE* stream, long offset, int origin) {
+    typedef int (*Fn)(FILE*, long, int);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fseek"));
+    return real ? real(w2xResolveLegacyFile(stream), offset, origin) : -1;
+}
+
+long ftell(FILE* stream) {
+    typedef long (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ftell"));
+    return real ? real(w2xResolveLegacyFile(stream)) : -1;
+}
+
+void rewind(FILE* stream) {
+    typedef void (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "rewind"));
+    if (real) real(w2xResolveLegacyFile(stream));
+}
+
+int fclose(FILE* stream) {
+    typedef int (*Fn)(FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fclose"));
+    return real ? real(w2xResolveLegacyFile(stream)) : -1;
+}
+
+int vfscanf(FILE* stream, const char* format, va_list args) {
+    typedef int (*Fn)(FILE*, const char*, va_list);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "vfscanf"));
+    return real ? real(w2xResolveLegacyFile(stream), format, args) : -1;
+}
+
+int fscanf(FILE* stream, const char* format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    int r = vfscanf(stream, format, ap);
+    va_end(ap);
+    return r;
+}
+
+int vfwprintf(FILE* stream, const wchar_t* format, va_list args) {
+    typedef int (*Fn)(FILE*, const wchar_t*, va_list);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "vfwprintf"));
+    return real ? real(w2xResolveLegacyFile(stream), format, args) : -1;
+}
+
+int fwprintf(FILE* stream, const wchar_t* format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    int r = vfwprintf(stream, format, ap);
+    va_end(ap);
+    return r;
+}
+
+int fputws(const wchar_t* s, FILE* stream) {
+    typedef int (*Fn)(const wchar_t*, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fputws"));
+    return real ? real(s, w2xResolveLegacyFile(stream)) : -1;
+}
+
+wchar_t* fgetws(wchar_t* s, int n, FILE* stream) {
+    typedef wchar_t* (*Fn)(wchar_t*, int, FILE*);
+    static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "fgetws"));
+    return real ? real(s, n, w2xResolveLegacyFile(stream)) : nullptr;
 }
 
 char** __initenv = nullptr;
@@ -1991,11 +2166,11 @@ int _ungetwch(int c) { return ::ungetc(c, stdin); }
 // ---------------------------------------------------------------------------
 
 void _lock_file(FILE* file) {
-    if (file) flockfile(file);
+    if (file) flockfile(w2xResolveLegacyFile(file));
 }
 
 void _unlock_file(FILE* file) {
-    if (file) funlockfile(file);
+    if (file) funlockfile(w2xResolveLegacyFile(file));
 }
 
 // ---------------------------------------------------------------------------
