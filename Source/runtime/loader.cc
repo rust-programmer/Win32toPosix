@@ -1,5 +1,6 @@
 #include "pe_parser.hh"
 #include "pe_dll.hh"
+#include "api_set.hh"
 #include "../win32toposix_base_functions.hh"
 
 #include <dlfcn.h>
@@ -303,13 +304,7 @@ std::string mapDllToSo(const std::string& dllName) {
 // Universal CRT "api set" DLLs (api-ms-win-crt-locale-l1-1-0.dll, ...) are the
 // names new MSVC apps import the CRT through; their exports live in libucrtbase.
 std::string crtApiSetAlias(const std::string& dllName) {
-    std::string base = toLower(dllBaseName(dllName));
-    if (base.rfind("api-ms-win-crt-", 0) == 0) return "libucrtbase.so";
-    if (base.rfind("api-ms-win-core-winrt-", 0) == 0) return "libcombase.so";
-    // Other kernel API sets (api-ms-win-core-sysinfo, ...-file-l1-1-0, ...)
-    // provide the same exports as kernel32.
-    if (base.rfind("api-ms-win-core-", 0) == 0) return "libkernel32.so";
-    return "";
+    return w2xApiSetAlias(dllName);
 }
 
 std::vector<std::string> buildSearchDirs(const Options& opts, const char* argv0,

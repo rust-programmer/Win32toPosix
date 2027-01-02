@@ -2,6 +2,7 @@
 #include "win32toposix_base_functions.hh"
 #include "win32_path.hh"
 #include "runtime/pe_dll.hh"
+#include "runtime/api_set.hh"
 #include "win32thread.hh"
 
 #include <dlfcn.h>
@@ -1363,15 +1364,10 @@ static std::string kernel32Dir() {
 
 static void* openMappedSo(const std::string& dllName) {
     std::string lowBase = baseNameNoExt(dllName);
-    std::string soName;
-    if (lowBase.rfind("api-ms-win-crt-", 0) == 0 || lowBase == "ucrtbase" || lowBase == "msvcrt") {
-        soName = "libucrtbase.so";
-    } else if (lowBase.rfind("api-ms-win-core-winrt-", 0) == 0) {
-        soName = "libcombase.so";
-    } else if (lowBase.rfind("api-ms-win-core-", 0) == 0) {
-        soName = "libkernel32.so";
-    } else {
-        soName = "lib" + lowBase + ".so";
+    std::string soName = w2xApiSetAlias(dllName);
+    if (soName.empty()) {
+        if (lowBase == "ucrtbase" || lowBase == "msvcrt") soName = "libucrtbase.so";
+        else soName = "lib" + lowBase + ".so";
     }
 
     {
