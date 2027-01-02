@@ -306,6 +306,9 @@ std::string crtApiSetAlias(const std::string& dllName) {
     std::string base = toLower(dllBaseName(dllName));
     if (base.rfind("api-ms-win-crt-", 0) == 0) return "libucrtbase.so";
     if (base.rfind("api-ms-win-core-winrt-", 0) == 0) return "libcombase.so";
+    // Other kernel API sets (api-ms-win-core-sysinfo, ...-file-l1-1-0, ...)
+    // provide the same exports as kernel32.
+    if (base.rfind("api-ms-win-core-", 0) == 0) return "libkernel32.so";
     return "";
 }
 
