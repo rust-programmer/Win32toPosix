@@ -1483,6 +1483,8 @@ unsigned long GetEnvironmentVariableA(
     char*        lpBuffer,
     unsigned long nSize
 );
+
+BOOL SetProcessDEPPolicy(unsigned int dwFlags);
 unsigned long GetEnvironmentVariableW(
     const char16_t* lpName,
     char16_t*       lpBuffer,

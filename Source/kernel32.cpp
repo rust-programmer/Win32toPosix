@@ -929,6 +929,11 @@ DWORD STDMETHODCALLTYPE GetLastError(void) {
 // Environment and system information
 // ---------------------------------------------------------------------------
 
+BOOL SetProcessDEPPolicy(unsigned int dwFlags) {
+    (void)dwFlags;
+    return TRUE;
+}
+
 unsigned long GetEnvironmentVariableA(
     const char* lpName,
     char*       lpBuffer,
